@@ -71,6 +71,10 @@ module Igniter
                                   message: "rule :#{name} does not name a graph node")
           end
           exits = operations.select { |op| op.kind == :finish }.map(&:name)
+          if @outcomes.any? && operations.any? { |op| op.output? && op.attribute?(:routed_outcomes) }
+            findings << ValidationFinding.new(code: :duplicate_outcome_definition,
+                                              message: "typed finish derives outcomes from the variant; remove the output block")
+          end
           @outcomes.each do |output, entries|
             entries.each do |code, entry|
               via = entry[:via]

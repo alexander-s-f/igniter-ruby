@@ -27,7 +27,15 @@ module Igniter
 
           descriptor
         end
-        descriptors.each { |descriptor| register_case(descriptor) }
+        descriptors.each do |descriptor|
+          register_case(descriptor)
+          (@imports ||= {})[descriptor.tag] = source
+        end
+      end
+
+      def imports?(source, tag)
+        seal!
+        @imports.fetch(tag, nil).equal?(source)
       end
 
       def variants
@@ -52,6 +60,7 @@ module Igniter
         raise Types::DefinitionError, "variant needs cases" unless @variants
 
         @variants.freeze
+        (@imports ||= {}).freeze
       end
 
       def construct(candidate, path)

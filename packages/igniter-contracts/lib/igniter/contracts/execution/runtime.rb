@@ -25,7 +25,7 @@ module Igniter
               if operation.kind == :finish
                 next if value.nil?
 
-                FlowControl.complete(compiled_graph, operation, value, outputs, ports: ports)
+                FlowControl.complete(compiled_graph, operation, value, outputs, ports: ports, state: state)
                 finished_by = operation.name
                 break
               end

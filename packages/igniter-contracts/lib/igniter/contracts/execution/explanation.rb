@@ -60,6 +60,11 @@ module Igniter
         end
 
         def resolve(entries, code, finished_by)
+          if @graph.routes
+            tag = Types::Value.field(code, :tag)
+            return entries.fetch(tag).merge(code: tag, status: :matched)
+          end
+
           # Avoid invoking even is_a? or hash on arbitrary output objects.
           entry = entries[code] if Symbol === code # rubocop:disable Style/CaseEquality
           return { status: :undeclared } unless entry

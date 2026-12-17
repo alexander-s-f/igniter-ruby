@@ -25,7 +25,7 @@ module Igniter
           PortReference.new(@scope, [name])
         end
 
-        def resolve_bindings(node, inputs, typed:)
+        def resolve_bindings(node, inputs, typed:, kind: :compose)
           return [inputs, {}] unless inputs.any? { |_target, source| source.is_a?(PortReference) }
 
           projections = {}
@@ -37,7 +37,7 @@ module Igniter
               reason = typed ? "belongs to another graph" : "requires a typed child"
               findings << ValidationFinding.new(
                 code: code, subjects: [node],
-                message: "compose :#{node} input :#{target}: #{source.path.join(".")} #{reason}",
+                message: "#{kind} :#{node} input :#{target}: #{source.path.join(".")} #{reason}",
                 metadata: { source: source.path, target: target }
               )
             end
@@ -62,7 +62,13 @@ module Igniter
                   "unknown node kind #{normalized_kind}"
           end
 
-          operations << Operation.new(kind: normalized_kind, name: name, attributes: attributes)
+          node = Operation.new(kind: normalized_kind, name: name, attributes: attributes)
+          if (node.output? && (node.attribute?(:routes) || node.attribute?(:routed_outcomes))) ||
+             (normalized_kind == :finish && node.attribute?(:route))
+            raise ArgumentError, "outcome routing is reserved for the compiler"
+          end
+
+          operations << node
           return port(name.to_sym) if attributes.key?(:port_type) && %i[input compute compose].include?(normalized_kind)
 
           operations

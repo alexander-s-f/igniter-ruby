@@ -17,7 +17,6 @@ RSpec.describe "Igniter::Contracts assembly/execution boundaries" do
       Execution::ConstRuntime
     ],
     "assembly/flow_control_pack.rb" => %w[
-      Execution::BaselineRuntime
       Execution::FlowControl
     ],
     "assembly/step_result_pack.rb" => %w[

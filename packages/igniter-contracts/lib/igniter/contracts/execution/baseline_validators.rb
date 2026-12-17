@@ -20,7 +20,7 @@ module Igniter
 
         def validate_outputs(operations:, profile: nil) # rubocop:disable Lint/UnusedMethodArgument
           available = operations.reject(&:output?).map(&:name)
-          missing = operations.select(&:output?)
+          missing = operations.select { |node| node.output? && !node.attribute?(:routed_outcomes) }
                               .map(&:name)
                               .reject { |name| available.include?(name) }
           return [] if missing.empty?

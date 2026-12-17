@@ -214,8 +214,70 @@ capturing a definition-time reference is not a way to read a runtime value.
 
 The dependency is the root producer. Following declared record fields adds
 no execution step and reuses the admitted value without calling readers or
-running rules again. A list, option or variant may be bound whole, but
-indexing, traversing an option and narrowing a variant are not supported.
+running rules again. Bind lists and options whole. Variant payloads require
+a preceding structural exit on that producer.
+
+### Typed outcomes and variant narrowing
+
+With `FlowControlPack`, one variant can describe the public result of every
+exit. Here Coverage is an input; a child contract returning the same variant
+works identically.
+
+```ruby
+require "igniter/extensions/contracts"
+
+class CoverageResult < Igniter::Variant
+  case_of :outside_service_area, "No local provider."
+  case_of :covered, "Coverage found.", providers: Igniter::NonEmptyList[Symbol]
+end
+
+class SearchResult < Igniter::Variant
+  cases_from CoverageResult, only: [:outside_service_area]
+  case_of :no_availability, "No available visits."
+  case_of :offers_ready, "Choose a visit.", starts: Igniter::NonEmptyList[Integer]
+end
+
+class Availability < Igniter::Contract
+  define do
+    input :providers, Igniter::NonEmptyList[Symbol]
+    compute(:slots, returns: Igniter::List[Integer]) { |providers:| providers.include?(:busy) ? [] : [10, 12] }
+    output :slots, Igniter::List[Integer]
+  end
+end
+
+env = Igniter::Contracts.with(Igniter::Extensions::Contracts::ComposePack, Igniter::Contracts::FlowControlPack)
+plan = env.compile do
+  coverage = input :coverage, CoverageResult
+  finish :not_covered, from: coverage, continue_on: CoverageResult.covered
+
+  compute(:slots, Availability, providers: coverage.providers)
+  finish(:no_slots, outcome: :no_availability) { |slots:| slots.empty? }
+  finish :offers_ready, inputs: { starts: :slots }
+  output :result, SearchResult
+end
+
+run = env.execute(plan, inputs: { coverage: { tag: :covered, providers: [:north] } })
+run.output(:result).starts                        # => [10, 12]
+run.explain.dig(:outcomes, :result, :via)          # => :offers_ready
+plan.describe.dig(:outcomes, :result, :no_availability, :via) # => :no_slots
+```
+
+- **Forward:** only `:covered` reaches Availability. Every other source case
+  must be payload-free and imported directly with `cases_from`. The compiler
+  checks `coverage.providers` at the point of use. A Ruby predicate or a
+  check on another producer cannot establish that field.
+- **Guard:** a block names earlier ports by required keyword. Exactly `true`
+  selects the case, `false` continues; other values and exceptions fail the
+  run. The case defaults to the exit name.
+- **Terminal:** the last exit has no guard. Bind every field by name or use
+  `inputs: [:offers]` for matching names. At a result boundary a `List[T]`
+  can fill a `NonEmptyList[T]` field: only emptiness is checked at runtime,
+  without rechecking elements. Failure is an admission error, not another case.
+
+Every result case needs exactly one route. Do not add a separate result
+producer, an `outcome` table on the output, or raw hash-returning exits.
+`describe` derives the routes and descriptions without running the graph;
+`explain` reads the selected case and skipped steps without replay.
 
 ## Ergonomics
 
@@ -430,7 +492,9 @@ and `evidence` cannot also be a dependency of an instrumented compute.
 ## Early completion (inline)
 
 Install `FlowControlPack` to return a normal result without running the rest
-of the current graph:
+of the current graph. For a single variant result, see
+[typed outcomes](#typed-outcomes-and-variant-narrowing). The raw form below
+returns a hash of replacement outputs or `nil`:
 
 ```ruby
 environment = Igniter::Contracts.with(Igniter::Contracts::FlowControlPack)

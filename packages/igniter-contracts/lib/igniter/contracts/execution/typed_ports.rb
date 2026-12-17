@@ -32,20 +32,23 @@ module Igniter
 
         def initialize
           @producers = {}
+          @narrowed = {}
           @outputs = {}
           @findings = []
         end
 
         def validate(operations)
+          routed = operations.find { |node| node.output? && node.attribute?(:routed_outcomes) }
           operations.each do |node|
             check_order(node) unless node.kind == :compose
+            check_exit(node, routed.attribute(:port_type)) if routed && node.kind == :finish && node.attribute?(:route)
             next unless %i[input compute compose output].include?(node.kind)
 
             type = declaration(node)
             if node.output?
               issue(:duplicate_output, node, "already declared") if @outputs.key?(node.name)
               @outputs[node.name] = type
-              connect(node, node.name, node.name, type)
+              connect(node, node.name, node.name, type) unless node.equal?(routed)
             else
               check_arguments(node) if node.kind == :compute
               check_bindings(node) if node.kind == :compose
@@ -113,7 +116,34 @@ module Igniter
           end
         end
 
+        def check_exit(node, result)
+          route = node.attribute(:route)
+          if route.key?(:from)
+            root = route.fetch(:from)
+            type = @producers[root]
+            @narrowed[root] = type.variants[route[:continue_on]] if OutcomePlan.variant?(type)
+            return
+          end
+
+          descriptor = result.variants[route[:outcome]]
+          return unless descriptor
+
+          fields = descriptor.fields
+          inputs = node.attributes.fetch(:inputs, {})
+          missing = fields.keys - inputs.keys
+          extra = inputs.keys - fields.keys
+          issue(:outcome_payload_mismatch, node, "missing fields: #{missing.join(", ")}") unless missing.empty?
+          issue(:outcome_payload_mismatch, node, "unexpected fields: #{extra.join(", ")}") unless extra.empty?
+          fields.each do |key, expected|
+            next unless inputs.key?(key)
+
+            source = inputs.fetch(key)
+            connect(node, source, key, expected, path: node.attributes.dig(:projections, key))
+          end
+        end
+
         def connect(node, source, target, expected, path: nil)
+          return issue(:invalid_port_binding, node, "input :#{target} requires a source port symbol") unless source.is_a?(Symbol)
           return issue(:forward_reference, node, "requires a preceding typed producer :#{source}") unless @producers.key?(source)
 
           actual = @producers.fetch(source)
@@ -124,6 +154,8 @@ module Igniter
             return unless actual
           end
           return if actual == expected
+          return if node.kind == :finish && actual.is_a?(Types::Applied) && actual.kind == :List &&
+                    expected.is_a?(Types::Applied) && expected.kind == :NonEmptyList && actual.element == expected.element
 
           label = path ? path.join(".") : source
           issue(:port_type_mismatch, node, "#{label}: #{actual.name} -> #{target}: #{expected.name}",
@@ -131,13 +163,23 @@ module Igniter
         end
 
         def projected_type(node, path, type, target, expected)
-          path.drop(1).each do |field|
-            unless type.is_a?(Class) && type < Igniter::Record && type.fields.key?(field)
+          path.drop(1).each_with_index do |field, index|
+            fields = if type.is_a?(Class) && type < Igniter::Record
+                       type.fields
+                     elsif index.zero?
+                       @narrowed[path.first]&.fields
+                     end
+            if OutcomePlan.variant?(type) && !fields
+              return issue(:invalid_port_projection, node,
+                           "#{path.join(".")} -> #{target} requires a preceding finish with continue_on: for :#{path.first}",
+                           source: path, target: target, field: field, actual: type.name, expected: expected.name)
+            end
+            unless fields&.key?(field)
               return issue(:invalid_port_projection, node,
                            "#{path.join(".")} -> #{target}: #{expected.name}; #{type.name} has no declared record field :#{field}",
                            source: path, target: target, field: field, actual: type.name, expected: expected.name)
             end
-            type = type.fields.fetch(field)
+            type = fields.fetch(field)
           end
           type
         end

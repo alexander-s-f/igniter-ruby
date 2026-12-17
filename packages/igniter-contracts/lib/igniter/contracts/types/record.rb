@@ -62,8 +62,12 @@ module Igniter
       ATTRIBUTES = instance_method(:to_h)
       private_constant :ATTRIBUTES
 
+      def self.field(value, key)
+        ATTRIBUTES.bind_call(value).fetch(key)
+      end
+
       def self.project(value, path)
-        path.drop(1).reduce(value) { |record, key| ATTRIBUTES.bind_call(record).fetch(key) }
+        path.drop(1).reduce(value) { |record, key| field(record, key) }
       end
 
       def deconstruct_keys(_keys)

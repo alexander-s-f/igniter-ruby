@@ -19,7 +19,7 @@ module Igniter
             if op.kind == :finish
               missing = dependencies - available
               findings << issue(op, "unavailable dependencies: #{missing.join(", ")}") unless missing.empty?
-              findings << issue(op, "requires a callable") unless op.attribute(:callable).respond_to?(:call)
+              findings << issue(op, "requires a callable") unless op.attribute?(:route) || op.attributes[:callable].respond_to?(:call)
               findings << issue(op, "must appear before outputs") if index > first_output
               findings << issue(op, "must appear after inputs") if index < last_input
             else
@@ -36,8 +36,32 @@ module Igniter
                                 message: "#{operation.kind} :#{operation.name} #{message}")
         end
 
-        def complete(graph, operation, decision, outputs, ports: nil)
+        def handle_finish(operation:, state:, **)
+          route = operation.attributes[:route]
+          return BaselineRuntime.handle_compute(operation: operation, state: state) unless route
+
+          if route.key?(:from)
+            tag = Types::Value.field(state.fetch(route[:from]), :tag)
+            return tag unless tag == route[:continue_on]
+
+            return nil
+          end
+          if route.key?(:guard)
+            arguments = route[:guard].to_h { |key| [key, state.fetch(key)] }
+            decision = operation.attribute(:callable).call(**arguments)
+            return nil if false.equal?(decision)
+            raise Error, "finish :#{operation.name} guard must return true or false" unless true.equal?(decision)
+          end
+          route.fetch(:outcome)
+        end
+
+        def complete(graph, operation, decision, outputs, ports: nil, state: nil)
           declarations = graph.operations.select(&:output?).uniq(&:name)
+          if operation.attribute?(:route)
+            port = declarations.fetch(0)
+            return outputs.write(port.name, ports.outcome(port, operation, decision, state))
+          end
+
           names = declarations.map(&:name)
           valid = decision.is_a?(Hash) && decision.size == names.size && names.all? { |name| decision.key?(name) }
           raise Error, "finish :#{operation.name} must return nil or exactly these outputs: #{names.join(", ")}" unless valid

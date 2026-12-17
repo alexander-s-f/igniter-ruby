@@ -12,13 +12,16 @@ module Igniter
           def initialize(node, state, path)
             @graph = node.attribute(:compiled_graph)
             @path = path.freeze
-            values = node.attribute(:inputs).to_h do |target, source|
-              value = state.fetch(source)
-              projection = node.attributes.dig(:projections, target)
-              value = Types::Value.project(value, projection) if projection
-              [target, value]
+            values = node.attribute(:inputs).each_key.to_h do |target|
+              [target, BoundInputs.read(node, target, state)]
             end
             super(values)
+          end
+
+          def self.read(node, key, state)
+            value = state.fetch(node.attribute(:inputs).fetch(key))
+            projection = node.attributes.dig(:projections, key)
+            projection ? Types::Value.project(value, projection) : value
           end
         end
         private_constant :BoundInputs
@@ -47,6 +50,27 @@ module Igniter
 
         def early_output(port, candidate, exit_name)
           admit!(port, candidate, :outputs, @path + [exit_name, port.name])
+        end
+
+        def outcome(port, exit_node, tag, state)
+          type = port.attribute(:port_type)
+          descriptor = type.variants.fetch(tag)
+          attributes = { tag: tag }
+          descriptor.fields.each do |key, field_type|
+            value = BoundInputs.read(exit_node, key, state)
+            if field_type.is_a?(Types::Applied) && field_type.kind == :NonEmptyList && value.empty?
+              path = @path + [exit_node.name, port.name, tag, key]
+              violation = Types::Violation.new(type: field_type.name, path: path.freeze, code: :empty_list)
+              raise Types::AdmissionError, violation.freeze
+            end
+            attributes[key] = value
+          end
+
+          # Every field is a compiler-checked edge from admitted state, not a
+          # Ruby return. Only the list refinement above can still fail.
+          result = type.__send__(:new, attributes)
+          @receipts[:outputs][port.name] = :admitted
+          result
         end
 
         def snapshot
