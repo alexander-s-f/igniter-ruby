@@ -59,8 +59,9 @@ reference/parity material during the rewrite, not the public architecture.
 ## Value contracts
 
 Use a scalar to constrain a native value, a [collection](#collection-refinements)
-for a list with its own rules, a record for related fields, and a variant
-for alternatives. Admit a value directly or at a [typed port](#typed-ports).
+for a list with its own rules, a [map](#typed-maps-and-dictionaries) for a
+keyed lookup, a record for related fields, and a variant for alternatives.
+Admit a value directly or at a [typed port](#typed-ports).
 
 ```ruby
 require "igniter-contracts"
@@ -103,7 +104,7 @@ invalid.violation.rule # => :positive_window
   Nested options are rejected.
 - Exact symbol-keyed hashes become immutable instances with named readers and
   Ruby pattern matching. The same admitted record or variant can be reused
-  without replaying predicates. Detached native scalars and arrays are checked again.
+  without replaying predicates. Detached scalars, arrays and maps are checked again.
 - `.variants` lists case descriptors. Import selected payload-free cases with
   `cases_from CoverageResult, only: %i[outside_service_area select_services]`.
   Tag readers are shortcuts for symbols, never constructors.
@@ -126,6 +127,54 @@ can satisfy a named collection input. A consumer of its declared base can
 also use the checked list, but not vice versa. Matching predicates do not
 make two named collections interchangeable. There is no implicit conversion
 inside a nested list or option. See the [pricing example](#typed-references-and-projections).
+
+### Typed maps and dictionaries
+
+`Igniter::Map[K, V]` admits an ordinary Ruby Hash and returns a fresh frozen
+Hash. `Igniter::Dictionary` adds a name and rules over the whole checked map.
+
+```ruby
+require "igniter-contracts"
+
+class Company < Igniter::Record
+  field :name, String
+end
+
+class UsdCents < Igniter::Scalar
+  base Integer
+  must(:nonnegative) { |amount| amount >= 0 }
+end
+
+Prices = Igniter::Map[Company, Igniter::Option[UsdCents]]
+
+class PublishedPrices < Igniter::Dictionary
+  base Prices
+  must(:known_prices) { |prices| prices.values.none?(&:nil?) }
+end
+
+north = Company.build!(name: "North")
+west = Company.build!(name: "West")
+prices = Prices.check({ north => 0, west => nil }).value!
+prices.fetch(north) # => 0 (free)
+prices.fetch(west)  # => nil (unknown)
+prices.key?(Company.build!(name: "North")) # => false (a different record)
+PublishedPrices.check(prices).violation.rule # => :known_prices
+```
+
+- Native and scalar keys use Ruby Hash value semantics. Record keys must
+  already be admitted and use **object identity** within the run. Pass the
+  same instance to a lookup, not a reconstructed record or display name.
+  Use stable scalar IDs instead when crossing a process boundary.
+- Neither optional nor container keys are supported. Values may be any
+  declared type. An optional value does not make a missing key present:
+  use `fetch` to catch missing entries. Default values and procs are not copied.
+- Key and value violations use zero-based entry positions, e.g.
+  `[:prices, 1, :value]`, never the key itself. Two distinct input entries
+  that collide on admission fail with `:duplicate_key`. A Hash cannot
+  recover duplicates already overwritten by its producer.
+- Map bindings require **both** arguments to match exactly. A dictionary
+  may feed its declared base, not vice versa. Project a field containing
+  a map as a whole; lookup by key belongs in a named computation.
 
 ## Typed ports
 
@@ -166,7 +215,7 @@ run.explain[:ports]      # => { inputs: { base: :admitted }, nodes: { quote: :re
 block keywords supply dependencies; for a service use
 `compute :quote, returns: Cents, depends_on: :base, call: Quote`.
 A direct edge must match the declared type, including list and option
-arguments, except for the collection-to-base rule above. Two different
+arguments, except for the collection/dictionary-to-base rule above. Two different
 Integer-based scalars are not interchangeable.
 A child requires ComposePack. With one public output, `Pricing` and
 `Pricing[:price]` select the same port; with several, select explicitly.
@@ -177,7 +226,7 @@ fresh Ruby return or raw `finish` replacement is admitted before publication.
 A rejection raises `Igniter::Types::AdmissionError` with a structured
 `violation`; a bad price in this example has path `[:quote, :price]`.
 Direct bindings reuse admitted values; a Ruby block returning a bare scalar
-or array is a new boundary. `explain` reads recorded decisions, not input values.
+or container is a new boundary. `explain` reads recorded decisions, not input values.
 Saga, Incremental and custom child invokers reject typed plans rather than
 bypass admission.
 

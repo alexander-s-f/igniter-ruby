@@ -6,7 +6,7 @@ module Igniter
       # One per inline run. Only direct bindings from the current, checked
       # state may skip admission at the exact child graph they were built for.
       class PortAdmission
-        class BoundInputs < NamedValues
+        class BoundInputs < PortValues
           attr_reader :graph, :path
 
           def initialize(node, state, path)
@@ -102,7 +102,7 @@ module Igniter
             violation = Types::Violation.new(type: "inputs", path: [].freeze, code: :unexpected_input)
             raise Types::AdmissionError, violation.freeze
           end
-          NamedValues.new(admitted)
+          PortValues.new(admitted)
         end
 
         def admit!(port, candidate, group, path = @path + [port.name])

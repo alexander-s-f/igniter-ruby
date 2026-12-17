@@ -43,6 +43,14 @@ module Igniter
           @values.to_h { |key, value| [key, StructuredDump.dump(value)] }
         end
       end
+
+      # Port names are symbols. The data inside a typed port is already an
+      # immutable snapshot: deep-symbolizing it would rewrite dictionary keys.
+      class PortValues < NamedValues
+        def to_h
+          @values.dup
+        end
+      end
     end
   end
 end

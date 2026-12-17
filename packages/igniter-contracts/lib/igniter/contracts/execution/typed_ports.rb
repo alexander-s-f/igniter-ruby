@@ -164,7 +164,7 @@ module Igniter
           return true if actual == expected
 
           # A producer can forget its collection guarantee, never infer the consumer's.
-          if actual.is_a?(Class) && actual < Igniter::Collection
+          if actual.is_a?(Class) && (actual < Igniter::Collection || actual < Igniter::Dictionary)
             actual = actual.base_type
             return true if actual == expected
           end

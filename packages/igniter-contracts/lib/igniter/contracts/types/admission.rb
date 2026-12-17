@@ -62,10 +62,10 @@ module Igniter
     NATIVE = [String, Symbol, Integer, Float, Time, TrueClass, FalseClass].freeze
 
     def self.validate!(type)
-      return type if NATIVE.include?(type) || type.is_a?(Applied)
+      return type if NATIVE.include?(type) || type.is_a?(Applied) || type.is_a?(MapType)
       return type.seal! if type.is_a?(Class) && type < Type
 
-      raise DefinitionError, "expected a scalar, collection, record, variant or applied type"
+      raise DefinitionError, "expected a scalar, collection, dictionary, record, variant or applied type"
     end
 
     def self.admit(type, candidate, path)

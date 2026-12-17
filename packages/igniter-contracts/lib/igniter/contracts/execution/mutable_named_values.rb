@@ -43,8 +43,8 @@ module Igniter
           @values.length
         end
 
-        def snapshot
-          NamedValues.new(@values)
+        def snapshot(typed: false)
+          (typed ? PortValues : NamedValues).new(@values)
         end
       end
     end

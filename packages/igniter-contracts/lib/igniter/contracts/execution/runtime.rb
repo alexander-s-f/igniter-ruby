@@ -35,8 +35,8 @@ module Igniter
             end
 
             ExecutionResult.new(
-              state: state.snapshot,
-              outputs: outputs.snapshot,
+              state: state.snapshot(typed: compiled_graph.typed?),
+              outputs: outputs.snapshot(typed: compiled_graph.typed?),
               finished_by: finished_by,
               explanation: trace.finish(outputs, finished_by, ports: ports&.snapshot),
               profile_fingerprint: profile.fingerprint,

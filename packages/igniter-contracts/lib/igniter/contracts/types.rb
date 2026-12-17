@@ -2,6 +2,7 @@
 
 require_relative "types/admission"
 require_relative "types/applied"
+require_relative "types/map"
 
 module Igniter
   # A restricted contract: one candidate in, one admitted value or violation out.
@@ -26,7 +27,7 @@ module Igniter
 
       def seal!
         return self if @sealed
-        raise Types::DefinitionError, "expected a concrete type" unless [Scalar, Collection, Record, Variant].include?(superclass)
+        raise Types::DefinitionError, "expected a concrete type" unless [Scalar, Collection, Dictionary, Record, Variant].include?(superclass)
 
         validate_definition!
         @rules.freeze
@@ -69,6 +70,11 @@ module Igniter
         raise DefinitionError, "unsupported base for #{type_kind}" unless supported_base?(type)
 
         @base = type
+      end
+
+      def base_type
+        seal!
+        @base
       end
 
       def must(name, &predicate)
@@ -119,13 +125,17 @@ module Igniter
   class Collection < Type
     extend Types::Refinement
 
-    def self.base_type
-      seal!
-      @base
-    end
-
     def self.supported_base?(type)
       type.is_a?(Types::Applied) && %i[List NonEmptyList].include?(type.kind)
+    end
+    private_class_method :supported_base?
+  end
+
+  class Dictionary < Type
+    extend Types::Refinement
+
+    def self.supported_base?(type)
+      type.is_a?(Types::MapType)
     end
     private_class_method :supported_base?
   end
