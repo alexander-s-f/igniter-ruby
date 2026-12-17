@@ -94,6 +94,9 @@ contract.update_inputs(order_total: 150)
 contract.output(:gross_total)
 ```
 
+Unknown executor, effect and DSL keyword errors indicate missing registrations.
+A `KeyError` raised inside a registered handler or compute block propagates unchanged.
+
 Compute nodes may also use `call:` for service objects or callable classes:
 
 ```ruby

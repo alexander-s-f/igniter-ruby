@@ -95,6 +95,39 @@ RSpec.describe "Igniter::Contracts effects and executors" do
     end.to raise_error(Igniter::Contracts::UnknownEffectError, /unknown effect missing/)
   end
 
+  it "keeps a registered effect's KeyError intact" do
+    kernel = Igniter::Contracts.build_kernel
+    kernel.effects.register(:audit, ->(invocation:) { invocation.payload.fetch(:event) })
+    profile = kernel.finalize
+
+    expect do
+      Igniter::Contracts.apply_effect(:audit, payload: {}, profile: profile)
+    end.to raise_error(KeyError) { |error| expect(error.key).to eq(:event) }
+  end
+
+  it "preserves a compute failure instead of blaming the inline executor" do
+    failure = KeyError.new("missing rate")
+    graph = Igniter::Contracts.compile do
+      compute(:quote) { raise failure }
+      output :quote
+    end
+
+    expect do
+      Igniter::Contracts.execute(graph, inputs: {})
+    end.to raise_error(KeyError) { |error| expect(error).to equal(failure) }
+  end
+
+  it "reports the missing input key" do
+    graph = Igniter::Contracts.compile do
+      input :amount
+      output :amount
+    end
+
+    expect do
+      Igniter::Contracts.execute(graph, inputs: {})
+    end.to raise_error(KeyError) { |error| expect(error.key).to eq(:amount) }
+  end
+
   it "rejects executors whose callable signature does not match the hookspec" do
     kernel = Igniter::Contracts.build_kernel.install(InvalidExecutorPack)
 

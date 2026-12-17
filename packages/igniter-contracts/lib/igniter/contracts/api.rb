@@ -40,7 +40,7 @@ module Igniter
       end
 
       def execute_with(executor_name, compiled_graph, inputs:, profile: default_profile, runtime: Execution::Runtime)
-        executor = profile.executor(executor_name)
+        executor = profile.executor(executor_name) { raise UnknownExecutorError, "unknown executor #{executor_name}" }
         hook_spec = Assembly::HookSpecs.fetch(:executors)
         invocation = Execution::ExecutionRequest.new(
           compiled_graph: compiled_graph,
@@ -50,8 +50,6 @@ module Igniter
         )
         result = executor.call(invocation: invocation)
         hook_spec.validate_result!(executor_name, result)
-      rescue KeyError
-        raise UnknownExecutorError, "unknown executor #{executor_name}"
       end
 
       def diagnose(result, profile: default_profile)
@@ -59,15 +57,13 @@ module Igniter
       end
 
       def apply_effect(effect_name, payload:, context: {}, profile: default_profile)
-        effect = profile.effect(effect_name)
+        effect = profile.effect(effect_name) { raise UnknownEffectError, "unknown effect #{effect_name}" }
         invocation = Execution::EffectInvocation.new(
           payload: payload,
           context: context,
           profile: profile
         )
         effect.call(invocation: invocation)
-      rescue KeyError
-        raise UnknownEffectError, "unknown effect #{effect_name}"
       end
 
       def reset_defaults!

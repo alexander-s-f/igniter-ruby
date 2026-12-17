@@ -78,20 +78,20 @@ module Igniter
           nodes.fetch(kind.to_sym)
         end
 
-        def dsl_keyword(name)
-          dsl_keywords.fetch(name.to_sym)
+        def dsl_keyword(name, &missing)
+          dsl_keywords.fetch(name.to_sym, &missing)
         end
 
         def runtime_handler(kind)
           runtime_handlers.fetch(kind.to_sym)
         end
 
-        def effect(name)
-          effects.fetch(name.to_sym)
+        def effect(name, &missing)
+          effects.fetch(name.to_sym, &missing)
         end
 
-        def executor(name)
-          executors.fetch(name.to_sym)
+        def executor(name, &missing)
+          executors.fetch(name.to_sym, &missing)
         end
 
         def supports_node_kind?(kind)

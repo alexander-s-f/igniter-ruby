@@ -36,10 +36,8 @@ module Igniter
         end
 
         def method_missing(name, *args, **kwargs, &block)
-          keyword = profile.dsl_keyword(name)
+          keyword = profile.dsl_keyword(name) { raise UnknownDslKeywordError, "unknown DSL keyword #{name}" }
           keyword.call(*args, builder: self, **kwargs, &block)
-        rescue KeyError
-          raise UnknownDslKeywordError, "unknown DSL keyword #{name}"
         end
 
         def respond_to_missing?(name, include_private = false)

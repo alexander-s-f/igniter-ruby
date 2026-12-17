@@ -60,6 +60,18 @@ RSpec.describe Igniter::Contracts::Builder do
     end.to raise_error(Igniter::Contracts::UnknownDslKeywordError, /unknown DSL keyword remote/)
   end
 
+  it "preserves a KeyError in a known keyword's definition block" do
+    descriptions = {}
+    expect do
+      Igniter::Contracts.compile do
+        input :state
+        output :state do
+          outcome :ready, descriptions.fetch(:ready)
+        end
+      end
+    end.to raise_error(KeyError) { |error| expect(error.key).to eq(:ready) }
+  end
+
   it "keeps explicit ConstPack installation compatible with baseline const support" do
     profile = Igniter::Contracts.build_kernel.install(Igniter::Contracts::ConstPack).finalize
 
