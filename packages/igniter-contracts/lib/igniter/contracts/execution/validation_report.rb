@@ -6,7 +6,8 @@ module Igniter
       class ValidationReport
         attr_reader :operations, :findings, :profile_fingerprint
 
-        def initialize(operations:, findings:, profile_fingerprint:)
+        def initialize(operations:, findings:, profile_fingerprint:, semantics: nil)
+          @semantics = semantics
           @operations = operations.freeze
           @findings = findings.freeze
           @profile_fingerprint = profile_fingerprint
@@ -29,7 +30,7 @@ module Igniter
 
         def to_compiled_graph
           raise_if_invalid!
-          CompiledGraph.new(operations: operations, profile_fingerprint: profile_fingerprint)
+          CompiledGraph.new(operations: operations, profile_fingerprint: profile_fingerprint, semantics: @semantics)
         end
 
         def to_h

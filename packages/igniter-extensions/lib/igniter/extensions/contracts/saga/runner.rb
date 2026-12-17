@@ -8,6 +8,9 @@ module Igniter
 
         class Runner
           def initialize(compiled_graph:, profile:, compensations:)
+            has_exit = compiled_graph.operations.any? { |op| op.kind == :finish }
+            raise Igniter::Contracts::Error, "Saga does not support finish; use inline execution" if has_exit
+
             @compiled_graph = compiled_graph
             @profile = profile
             @compensations = normalize_compensations(compensations)

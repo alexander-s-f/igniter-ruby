@@ -1,0 +1,60 @@
+# frozen_string_literal: true
+
+module Igniter
+  module Contracts
+    module Execution
+      module FlowControl
+        module_function
+
+        def validate(operations:, **)
+          exits = operations.select { |op| op.kind == :finish }.map(&:name)
+          return [] if exits.empty?
+
+          findings = []
+          available = []
+          first_output = operations.index(&:output?) || operations.length
+          last_input = operations.rindex { |op| op.kind == :input } || -1
+          operations.each_with_index do |op, index|
+            dependencies = op.output? ? [op.name] : Array(op.attributes[:depends_on])
+            if op.kind == :finish
+              missing = dependencies - available
+              findings << issue(op, "unavailable dependencies: #{missing.join(", ")}") unless missing.empty?
+              findings << issue(op, "requires a callable") unless op.attribute(:callable).respond_to?(:call)
+              findings << issue(op, "must appear before outputs") if index > first_output
+              findings << issue(op, "must appear after inputs") if index < last_input
+            else
+              used = dependencies & exits
+              findings << issue(op, "finish is not data: #{used.join(", ")}") unless used.empty?
+              available << op.name unless op.output?
+            end
+          end
+          findings
+        end
+
+        def issue(operation, message)
+          ValidationFinding.new(code: :invalid_flow, subjects: [operation.name],
+                                message: "#{operation.kind} :#{operation.name} #{message}")
+        end
+
+        def complete(graph, operation, decision, outputs)
+          names = graph.operations.select(&:output?).map(&:name).uniq
+          valid = decision.is_a?(Hash) && decision.size == names.size && names.all? { |name| decision.key?(name) }
+          raise Error, "finish :#{operation.name} must return nil or exactly these outputs: #{names.join(", ")}" unless valid
+
+          names.each { |name| outputs.write(name, decision.fetch(name)) }
+        end
+
+        def skipped(graph, finished_by)
+          return [] unless finished_by
+
+          index = graph.operations.index { |op| op.kind == :finish && op.name == finished_by }
+          graph.operations.drop(index + 1).reject(&:output?).map(&:name)
+        end
+
+        def augment(report:, result:, **)
+          report.add_section(:flow, { finished_by: result.finished_by, skipped: skipped(result.compiled_graph, result.finished_by) })
+        end
+      end
+    end
+  end
+end

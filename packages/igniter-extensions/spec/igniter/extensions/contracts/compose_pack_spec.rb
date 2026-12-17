@@ -3,6 +3,71 @@
 require_relative "../../../spec_helper"
 
 RSpec.describe Igniter::Extensions::Contracts::ComposePack do
+  it "composes a contract class with matching input names in the caller's profile" do
+    inner = Class.new(Igniter::Contract) do
+      define do
+        input :amount
+        compute(:total, depends_on: :amount) { |amount:| amount * 2 }
+        output :total
+      end
+    end
+    environment = Igniter::Contracts.with(described_class)
+    result = environment.run(inputs: { amount: 7 }) do
+      input :amount
+      compose :price, contract: inner, inputs: %i[amount], output: :total
+      output :price
+    end
+
+    expect(result.output(:price)).to eq(14)
+  end
+
+  it "reports missing and unexpected child inputs when compiling, before execution" do
+    environment = Igniter::Contracts.with(described_class)
+    expect do
+      environment.compile do
+        input :rate
+        compose :quote, inputs: { typo: :rate } do
+          input :tax_rate
+          output :tax_rate
+        end
+        output :quote
+      end
+    end.to raise_error(Igniter::Contracts::ValidationError, /quote.*missing: tax_rate.*unexpected: typo/)
+  end
+
+  it "refuses a compose binding to a value only declared later in the execution plan" do
+    environment = Igniter::Contracts.with(described_class)
+    expect do
+      environment.compile do
+        compose :quote, inputs: { amount: :later } do
+          input :amount
+          output :amount
+        end
+        input :later
+        output :quote
+      end
+    end.to raise_error(Igniter::Contracts::ValidationError, /later/)
+  end
+
+  it "rejects recursive class composition and clears the compile stack" do
+    child = Class.new(Igniter::Contract)
+    child.define { compose :loop, contract: child }
+    profile = Igniter::Contracts.build_profile(described_class)
+    expect { child.compile(profile: profile) }.to raise_error(Igniter::Contracts::ValidationError, /recursive compose/)
+
+    child.define do
+      input :x
+      output :x
+    end
+    parent = Class.new(Igniter::Contract)
+    parent.define do
+      input :value
+      compose :nested, contract: child, inputs: { x: :value }, output: :x
+      output :nested
+    end
+    expect(parent.execute(profile: profile, value: 5).output(:nested)).to eq(5)
+  end
+
   it "runs an explicit nested contract and returns the nested execution result by default" do
     environment = Igniter::Contracts.with(described_class)
     pricing_contract = environment.compile do

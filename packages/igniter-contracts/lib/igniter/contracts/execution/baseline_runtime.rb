@@ -13,7 +13,12 @@ module Igniter
         def handle_compute(operation:, state:, **)
           callable = operation.attributes[:callable]
           kwargs = resolve_dependency_values(operation, state: state)
-          callable.call(**kwargs)
+          return callable.call(**kwargs) unless operation.kind == :compute && operation.attribute?(:rejects)
+
+          evidence = DecisionEvidence.new(operation)
+          value = callable.call(**kwargs, evidence: evidence)
+          yield evidence.snapshot if block_given?
+          value
         end
 
         def handle_effect(operation:, state:, profile:, **)

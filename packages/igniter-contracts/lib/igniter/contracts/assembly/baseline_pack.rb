@@ -11,6 +11,8 @@ module Igniter
             name: :baseline,
             node_contracts: BASELINE_NODE_KINDS.keys.map { |kind| PackManifest.node(kind) },
             registry_contracts: [
+              PackManifest.dsl_keyword(:purpose),
+              PackManifest.dsl_keyword(:rule),
               PackManifest.normalizer(:normalize_operation_attributes),
               PackManifest.validator(:uniqueness),
               PackManifest.validator(:outputs),
@@ -35,6 +37,12 @@ module Igniter
         }.freeze
 
         BASELINE_DSL_KEYWORDS = {
+          purpose: DslKeyword.new(:purpose, lambda { |text, builder:|
+            builder.semantics.purpose(text)
+          }),
+          rule: DslKeyword.new(:rule, lambda { |node, text, builder:, observe: nil|
+            builder.semantics.rule(node, text, observe: observe)
+          }),
           input: DslKeyword.new(:input, lambda { |name, builder:, **attributes|
             builder.add_operation(kind: :input, name: name, **attributes)
           }),
@@ -45,6 +53,8 @@ module Igniter
             normalized_attributes = attributes.dup
             normalized_attributes[:callable] = normalized_attributes.delete(:call) if normalized_attributes.key?(:call)
             if normalized_attributes.key?(:using)
+              raise ArgumentError, "rejects: requires a compute block or call:" if normalized_attributes.key?(:rejects)
+
               target = normalized_attributes.delete(:using)
               output_name = normalized_attributes.delete(:output)&.to_sym
               normalized_attributes[:callable] = lambda do |**values|
@@ -62,7 +72,8 @@ module Igniter
             normalized_attributes[:callable] = callable if callable && !block
             builder.add_operation(kind: :effect, name: name, **normalized_attributes)
           }),
-          output: DslKeyword.new(:output, lambda { |name, builder:, **attributes|
+          output: DslKeyword.new(:output, lambda { |name, builder:, **attributes, &block|
+            builder.semantics.outcomes(name, &block) if block
             builder.add_operation(kind: :output, name: name, **attributes)
           })
         }.freeze

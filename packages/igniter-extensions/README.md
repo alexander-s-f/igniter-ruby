@@ -112,6 +112,32 @@ result = environment.run(inputs: { subtotal: 100, rate: 0.2 }) do
 end
 ```
 
+For a reusable child, pass an `Igniter::Contract` class directly. It compiles
+under the parent's profile. Use a list for same-name inputs or the mapping
+above to rename them:
+
+```ruby
+class Pricing < Igniter::Contract
+  define do
+    input :amount
+    input :tax
+    compute(:total, depends_on: %i[amount tax]) { |amount:, tax:| amount + tax }
+    output :total
+  end
+end
+
+environment.run(inputs: { amount: 100, tax: 20 }) do
+  input :amount
+  input :tax
+  compose :price, contract: Pricing, inputs: %i[amount tax], output: :total
+  output :price
+end
+```
+
+Compilation rejects missing or unexpected child inputs, references to
+parent values not produced yet, and recursive class composition. Omit
+`output:` to get the full child execution result.
+
 The important forward-compatibility rule is that `ComposePack` keeps local
 execution as the default, but also exposes `via:` for a custom invocation
 adapter. That gives `igniter-application` or `igniter-cluster` room to add

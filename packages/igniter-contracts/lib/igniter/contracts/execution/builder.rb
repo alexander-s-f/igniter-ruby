@@ -17,6 +17,14 @@ module Igniter
           @operations = []
         end
 
+        def semantics
+          @semantics ||= Semantics.new
+        end
+
+        def declared_semantics
+          @semantics
+        end
+
         def add_operation(kind:, name:, **attributes)
           normalized_kind = kind.to_sym
           unless profile.supports_node_kind?(normalized_kind)

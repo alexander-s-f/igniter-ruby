@@ -8,6 +8,9 @@ module Igniter
           attr_reader :compiled_graph, :profile
 
           def initialize(compiled_graph:, profile:)
+            has_exit = compiled_graph.operations.any? { |op| op.kind == :finish }
+            raise Igniter::Contracts::Error, "Incremental does not support finish; use inline execution" if has_exit
+
             @compiled_graph = compiled_graph
             @profile = profile
             @node_states = {}

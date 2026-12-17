@@ -72,12 +72,13 @@ module Igniter
           end
 
           def validate_compose_dependencies(operations:, profile: nil) # rubocop:disable Lint/UnusedMethodArgument
-            available = operations.reject(&:output?).map(&:name)
-            missing = operations.select { |operation| operation.kind == :compose }
-                                .flat_map { |operation| Array(operation.attributes[:depends_on]) }
-                                .map(&:to_sym)
-                                .reject { |name| available.include?(name) }
-                                .uniq
+            available = {}
+            missing = []
+            operations.each do |operation|
+              missing.concat(operation.attribute(:depends_on).reject { |source| available.key?(source) }) if operation.kind == :compose
+              available[operation.name] = true unless operation.output?
+            end
+            missing.uniq!
             return [] if missing.empty?
 
             [Igniter::Contracts::ValidationFinding.new(
@@ -114,6 +115,8 @@ module Igniter
                 subjects: mismatched.map(&:name)
               )
             end
+
+            findings.concat(compose_operations.filter_map { |operation| input_mismatch(operation) })
 
             missing_outputs = compose_operations.filter_map do |operation|
               output_name = operation.attributes[:output_name]
@@ -165,6 +168,7 @@ module Igniter
                     "compose invoker for #{operation.name} must return an ExecutionResult"
             end
 
+            yield result.explain if block_given?
             output_name = operation.attributes[:output_name]
             return result if output_name.nil?
 
@@ -173,6 +177,26 @@ module Igniter
 
           private
 
+          def input_mismatch(operation)
+            child = operation.attributes[:compiled_graph]
+            return unless child.is_a?(Igniter::Contracts::CompiledGraph)
+
+            expected = child.operations.select { |node| node.kind == :input }.map(&:name)
+            supplied = operation.attribute(:inputs).keys
+            missing = expected - supplied
+            extra = supplied - expected
+            return if missing.empty? && extra.empty?
+
+            details = []
+            details << "missing: #{missing.join(", ")}" unless missing.empty?
+            details << "unexpected: #{extra.join(", ")}" unless extra.empty?
+            Igniter::Contracts::ValidationFinding.new(
+              code: :compose_input_mismatch,
+              message: "compose :#{operation.name} input mismatch (#{details.join("; ")})",
+              subjects: [operation.name], metadata: { missing: missing, unexpected: extra }
+            )
+          end
+
           def compile_contract(name:, contract:, profile:, block:)
             raise ArgumentError, "compose :#{name} accepts either contract: or a block, not both" if contract && block
 
@@ -180,13 +204,32 @@ module Igniter
             raise ArgumentError, "compose :#{name} requires contract: or a block" unless source
 
             return source if source.is_a?(Igniter::Contracts::CompiledGraph)
-            return Igniter::Contracts.compile(profile: profile, &source) if source.respond_to?(:call)
+            return compile_child(source, profile) if source.is_a?(Class) && source < Igniter::Contract
+            return Igniter::Contracts.compile(profile: profile, &source) if source.respond_to?(:call) && source.respond_to?(:to_proc)
 
-            raise ArgumentError, "compose :#{name} contract must be a compiled graph or callable"
+            raise ArgumentError, "compose :#{name} expects a contract class, compiled graph or block"
+          end
+
+          def compile_child(source, profile)
+            stack = Thread.current[:igniter_compose_stack] ||= []
+            if stack.include?(source)
+              path = (stack + [source]).join(" -> ")
+              raise Igniter::Contracts::ValidationError, "recursive compose: #{path}"
+            end
+
+            stack.push(source)
+            begin
+              source.compile(profile: profile)
+            ensure
+              stack.pop
+              Thread.current[:igniter_compose_stack] = nil if stack.empty?
+            end
           end
 
           def normalize_inputs(inputs)
-            raise ArgumentError, "compose inputs: must be a Hash" unless inputs.is_a?(Hash)
+            return inputs.to_h { |key| [key, key] }.freeze if inputs.is_a?(Array) && inputs.all?(Symbol)
+
+            raise ArgumentError, "compose inputs: expected a Hash or an Array of symbols" unless inputs.is_a?(Hash)
 
             inputs.each_with_object({}) do |(key, value), memo|
               memo[key.to_sym] = value

@@ -60,6 +60,10 @@ module Igniter
         end
       end
 
+      def describe(profile: self.profile)
+        compile(profile: profile).describe.merge(contract: name).freeze
+      end
+
       def call(inputs = nil, profile: self.profile, **keyword_inputs)
         new(inputs, profile: profile, **keyword_inputs)
       end
@@ -90,6 +94,10 @@ module Igniter
 
     def outputs
       execution_result.outputs
+    end
+
+    def explain
+      execution_result.explain
     end
 
     def output(name)

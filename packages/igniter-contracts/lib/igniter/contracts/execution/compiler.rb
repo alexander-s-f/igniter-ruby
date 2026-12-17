@@ -13,15 +13,15 @@ module Igniter
             builder = Builder.build(profile: profile, &block)
             operations = normalize(builder.operations, profile: profile)
             findings = validate(operations, profile: profile)
+            semantics = builder.declared_semantics
+            findings.concat(semantics.validate(operations)) if semantics
             validation_report = ValidationReport.new(
               operations: operations,
+              semantics: semantics&.snapshot,
               findings: findings,
               profile_fingerprint: profile.fingerprint
             )
-            compiled_graph = if validation_report.ok?
-                               CompiledGraph.new(operations: operations,
-                                                 profile_fingerprint: profile.fingerprint)
-                             end
+            compiled_graph = validation_report.to_compiled_graph if validation_report.ok?
 
             CompilationReport.new(
               operations: operations,

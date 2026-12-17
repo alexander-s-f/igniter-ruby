@@ -1,0 +1,71 @@
+# frozen_string_literal: true
+
+module Igniter
+  module Contracts
+    module Execution
+      # One recorder per inline invocation. Retain descriptions and bounded
+      # observations, never node values, application objects or child states.
+      class Explanation
+        def initialize(graph)
+          @graph = graph
+          @semantics = graph.semantics || {}
+          @steps = []
+        end
+
+        # Handlers can forward a child explanation or declared rejection totals.
+        # Never infer evidence from the plan when a handler didn't report it.
+        def receiver(operation)
+          @detail = nil
+          return unless operation.kind == :compose || (operation.kind == :compute && operation.attribute?(:rejects))
+
+          ->(detail) { @detail = detail }
+        end
+
+        def record(operation, value)
+          return if operation.output?
+
+          rule = @semantics.dig(:rules, operation.name)
+          return if operation.kind == :input && !rule
+
+          step = { node: operation.name, kind: operation.kind, status: :done }
+          step[:rule] = rule if rule
+          step[:child] = @detail if operation.kind == :compose && @detail
+          step[:rejections] = @detail if operation.kind == :compute && @detail
+          step[:status] = value.nil? ? :pass : :return if operation.kind == :finish
+          observe_count(step, value) if @semantics.dig(:observations, operation.name) == :count
+          @steps << step.freeze
+        end
+
+        def finish(outputs, finished_by)
+          outcomes = @semantics.fetch(:outcomes, {}).to_h do |name, entries|
+            [name, resolve(entries, outputs.fetch(name), finished_by).freeze]
+          end
+          {
+            purpose: @semantics[:purpose], outcomes: outcomes.freeze,
+            finished_by: finished_by, steps: @steps.freeze,
+            skipped: FlowControl.skipped(@graph, finished_by).freeze
+          }.freeze
+        end
+
+        private
+
+        # Do not dispatch count/size to an application collection or lazy query.
+        def observe_count(step, value)
+          case value
+          when Array then step[:count] = Array.instance_method(:length).bind_call(value)
+          when Hash then step[:count] = Hash.instance_method(:length).bind_call(value)
+          end
+        end
+
+        def resolve(entries, code, finished_by)
+          # Avoid invoking even is_a? or hash on arbitrary output objects.
+          entry = entries[code] if Symbol === code # rubocop:disable Style/CaseEquality
+          return { status: :undeclared } unless entry
+          return { code: code, status: :exit_mismatch, expected_via: entry[:via] } unless entry[:via] == finished_by
+
+          { code: code, status: :matched, description: entry[:description] }
+        end
+      end
+    end
+  end
+end

@@ -3,17 +3,36 @@
 module Igniter
   module Contracts
     module Execution
-      CompiledGraph = Struct.new(:operations, :profile_fingerprint, keyword_init: true) do
-        def initialize(operations:, profile_fingerprint:)
+      CompiledGraph = Struct.new(:operations, :profile_fingerprint, :semantics, keyword_init: true) do
+        def initialize(operations:, profile_fingerprint:, semantics: nil)
           frozen_operations = operations.freeze
-          super(operations: frozen_operations, profile_fingerprint: profile_fingerprint)
+          super(operations: frozen_operations, profile_fingerprint: profile_fingerprint, semantics: semantics)
+          freeze
+        end
+
+        def describe
+          children = {}
+          rejections = {}
+          operations.each do |op|
+            rejections[op.name] = op.attribute(:rejects) if op.kind == :compute && op.attribute?(:rejects)
+            child = op.attributes[:compiled_graph]
+            children[op.name] = child.describe if child.is_a?(CompiledGraph)
+          end
+          (semantics || Semantics.new.snapshot).merge(
+            inputs: operations.select { |op| op.kind == :input }.map(&:name).freeze,
+            outputs: operations.select(&:output?).map(&:name).freeze,
+            children: children.freeze,
+            rejections: rejections.freeze
+          ).freeze
         end
 
         def to_h
-          {
+          result = {
             operations: StructuredDump.dump(operations),
             profile_fingerprint: profile_fingerprint
           }
+          result[:semantics] = semantics if semantics
+          result
         end
       end
     end

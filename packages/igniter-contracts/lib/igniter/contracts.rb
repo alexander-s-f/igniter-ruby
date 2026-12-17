@@ -25,6 +25,7 @@ module Igniter
     ConstPack = Assembly::ConstPack
     ProjectPack = Assembly::ProjectPack
     StepResultPack = Assembly::StepResultPack
+    FlowControlPack = Assembly::FlowControlPack
 
     CompiledGraph = Execution::CompiledGraph
     Builder = Execution::Builder
