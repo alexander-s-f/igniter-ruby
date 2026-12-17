@@ -153,13 +153,25 @@ module Igniter
             actual = projected_type(node, path, actual, target, expected)
             return unless actual
           end
-          return if actual == expected
-          return if node.kind == :finish && actual.is_a?(Types::Applied) && actual.kind == :List &&
-                    expected.is_a?(Types::Applied) && expected.kind == :NonEmptyList && actual.element == expected.element
+          return if compatible?(actual, expected, finish: node.kind == :finish)
 
           label = path ? path.join(".") : source
           issue(:port_type_mismatch, node, "#{label}: #{actual.name} -> #{target}: #{expected.name}",
                 source: path || source, target: target, actual: actual.name, expected: expected.name)
+        end
+
+        def compatible?(actual, expected, finish:)
+          return true if actual == expected
+
+          # A producer can forget its collection guarantee, never infer the consumer's.
+          if actual.is_a?(Class) && actual < Igniter::Collection
+            actual = actual.base_type
+            return true if actual == expected
+          end
+
+          # The sole checked narrowing is performed by PortAdmission on the selected exit.
+          finish && actual.is_a?(Types::Applied) && actual.kind == :List &&
+            expected.is_a?(Types::Applied) && expected.kind == :NonEmptyList && actual.element == expected.element
         end
 
         def projected_type(node, path, type, target, expected)

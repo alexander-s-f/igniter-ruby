@@ -136,6 +136,47 @@ module BookingReferences
       expect(checks).to eq(raw)
     end
 
+    it "requires the declared collection on a projected child edge and checks it only at the producer" do
+      checks = []
+      normalized = Class.new(Igniter::Collection) do
+        base Services
+        must(:sorted_unique) do |values|
+          checks << values
+          values.each_cons(2).all? { |a, b| a < b }
+        end
+      end
+      selection = Class.new(Igniter::Record) { field :services, normalized }
+      consumer = Class.new(Igniter::Contract) do
+        define do
+          input :services, normalized
+          output :services, normalized
+        end
+      end
+
+      report = env.compilation_report do
+        raw = input :raw, Criteria
+        compute(:selected, consumer, services: raw.services)
+        output :selected, normalized
+      end
+      expect(report.findings.map(&:code)).to eq([:port_type_mismatch])
+      expect(report.findings.first.metadata).to include(source: %i[raw services], target: :services)
+
+      plan = env.compile do
+        input :raw, Services
+        criteria = compute(:criteria, returns: selection) { |raw:| { services: raw.uniq.sort } }
+        compute(:selected, consumer, services: criteria.services)
+        compute(:quote, Pricing, services: :selected)
+        output :quote, Integer
+      end
+      plan.describe
+      expect(checks).to be_empty
+      run = env.execute(plan, inputs: { raw: raw })
+      expect(run.output(:quote)).to eq(10_000)
+      expect(run.state.fetch(:selected)).to equal(run.state.fetch(:criteria).services)
+      2.times { run.explain }
+      expect(checks).to eq([%i[dryer washer]])
+    end
+
     it "lets keyword parameters shadow definition locals and rejects leaked references as values" do
       run = env.run(inputs: { criteria: { services: raw, zip: "10001" } }) do
         criteria = input :criteria, Criteria

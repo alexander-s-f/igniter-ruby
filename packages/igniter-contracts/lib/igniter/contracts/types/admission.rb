@@ -65,7 +65,7 @@ module Igniter
       return type if NATIVE.include?(type) || type.is_a?(Applied)
       return type.seal! if type.is_a?(Class) && type < Type
 
-      raise DefinitionError, "expected a scalar, record, variant or applied type"
+      raise DefinitionError, "expected a scalar, collection, record, variant or applied type"
     end
 
     def self.admit(type, candidate, path)

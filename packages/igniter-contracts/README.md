@@ -58,8 +58,9 @@ reference/parity material during the rewrite, not the public architecture.
 
 ## Value contracts
 
-Use a scalar to constrain a native value, a record for related fields, and a
-variant for alternatives. Admit a value directly or at a [typed port](#typed-ports).
+Use a scalar to constrain a native value, a [collection](#collection-refinements)
+for a list with its own rules, a record for related fields, and a variant
+for alternatives. Admit a value directly or at a [typed port](#typed-ports).
 
 ```ruby
 require "igniter-contracts"
@@ -102,7 +103,7 @@ invalid.violation.rule # => :positive_window
   Nested options are rejected.
 - Exact symbol-keyed hashes become immutable instances with named readers and
   Ruby pattern matching. The same admitted record or variant can be reused
-  without replaying predicates. Detached native scalars are checked again.
+  without replaying predicates. Detached native scalars and arrays are checked again.
 - `.variants` lists case descriptors. Import selected payload-free cases with
   `cases_from CoverageResult, only: %i[outside_service_area select_services]`.
   Tag readers are shortcuts for symbols, never constructors.
@@ -110,6 +111,21 @@ invalid.violation.rule # => :positive_window
   `.describe` for the schema and `admission.explain` for the recorded decision;
   neither runs predicates or includes candidate data. Keep `must` blocks pure:
   Ruby does not sandbox them.
+
+### Collection refinements
+
+Declare a subclass of `Igniter::Collection` with a single `base` of
+`Igniter::List[T]` or `Igniter::NonEmptyList[T]`. The base checks the
+container and elements before each `must` predicate sees the same frozen
+Ruby array. An invalid element keeps its index; a failed collection rule
+points at the list itself. Rules test an invariant, never sort, deduplicate
+or otherwise repair a candidate.
+
+The type name is a promise on a graph edge. Only that exact declaration
+can satisfy a named collection input. A consumer of its declared base can
+also use the checked list, but not vice versa. Matching predicates do not
+make two named collections interchangeable. There is no implicit conversion
+inside a nested list or option. See the [pricing example](#typed-references-and-projections).
 
 ## Typed ports
 
@@ -150,7 +166,8 @@ run.explain[:ports]      # => { inputs: { base: :admitted }, nodes: { quote: :re
 block keywords supply dependencies; for a service use
 `compute :quote, returns: Cents, depends_on: :base, call: Quote`.
 A direct edge must match the declared type, including list and option
-arguments. Two different Integer-based scalars are not interchangeable.
+arguments, except for the collection-to-base rule above. Two different
+Integer-based scalars are not interchangeable.
 A child requires ComposePack. With one public output, `Pricing` and
 `Pricing[:price]` select the same port; with several, select explicitly.
 Child keywords are bindings, not compute options. `builder:` is reserved.
@@ -160,26 +177,31 @@ fresh Ruby return or raw `finish` replacement is admitted before publication.
 A rejection raises `Igniter::Types::AdmissionError` with a structured
 `violation`; a bad price in this example has path `[:quote, :price]`.
 Direct bindings reuse admitted values; a Ruby block returning a bare scalar
-is a new boundary. `explain` reads recorded decisions, not input values.
+or array is a new boundary. `explain` reads recorded decisions, not input values.
 Saga, Incremental and custom child invokers reject typed plans rather than
 bypass admission.
 
 ### Typed references and projections
 
-Bind a child input directly to an admitted record field. Here the raw list
-and the billable list have the same type; the **path** decides which one
-Pricing receives.
+Bind a child input directly to an admitted record field. The public selection
+allows duplicates; Pricing requires sorted, distinct services. An empty list
+is sorted and distinct.
 
 ```ruby
 require "igniter/extensions/contracts"
 
+class NormalizedServices < Igniter::Collection
+  base Igniter::List[Symbol]
+  must(:sorted_unique) { |ids| ids.each_cons(2).all? { |left, right| left < right } }
+end
+
 class SearchCriteria < Igniter::Record
-  field :services, Igniter::List[Symbol]
+  field :services, NormalizedServices
 end
 
 class VisitPricing < Igniter::Contract
   define do
-    input :services, Igniter::List[Symbol]
+    input :services, NormalizedServices
 
     compute :price, returns: Integer do |services:|
       5000 + services.sum { |id| { washer: 3000, dryer: 2000 }.fetch(id) }
@@ -194,7 +216,7 @@ plan = env.compile do
   input :services, Igniter::List[Symbol]
 
   criteria = compute :criteria, returns: SearchCriteria do |services:|
-    { services: services.uniq }
+    { services: services.uniq.sort }
   end
 
   compute(:quote, VisitPricing, services: criteria.services)
@@ -203,8 +225,13 @@ end
 
 plan.describe.dig(:bindings, :quote, :inputs) # => { services: [:criteria, :services] }
 run = env.execute(plan, inputs: { services: %i[dryer washer dryer] })
-run.output(:quote) # => 10000 (binding :services directly would charge 12000)
+run.output(:quote) # => 10000
+NormalizedServices.check(%i[washer washer]).violation.rule # => :sorted_unique
 ```
+
+Replacing `criteria.services` with `:services` fails compilation with
+`:port_type_mismatch`, even if a particular input happens to be sorted.
+Calling VisitPricing directly with an array checks the rule at entry.
 
 Typed `input` and `compute` return immutable references local to one graph.
 `criteria.services` and `port(:criteria)[:services]` compile to the same edge.

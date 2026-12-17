@@ -26,7 +26,7 @@ module Igniter
 
       def seal!
         return self if @sealed
-        raise Types::DefinitionError, "expected a concrete type" unless [Scalar, Record, Variant].include?(superclass)
+        raise Types::DefinitionError, "expected a concrete type" unless [Scalar, Collection, Record, Variant].include?(superclass)
 
         validate_definition!
         @rules.freeze
@@ -36,11 +36,15 @@ module Igniter
 
       def describe
         seal!
-        { name: name, kind: superclass.name.split("::").last.downcase.to_sym,
+        { name: name, kind: type_kind,
           purpose: @purpose, rules: @rules.keys }.merge(shape)
       end
 
       private
+
+      def type_kind
+        superclass.name.split("::").last.downcase.to_sym
+      end
 
       def editable!
         raise Types::DefinitionError, "#{name} is sealed" if @sealed
@@ -56,12 +60,13 @@ module Igniter
     end
   end
 
-  class Scalar < Type
-    class << self
+  module Types
+    # A refinement checks an admitted native value; it never converts it.
+    module Refinement
       def base(type)
         editable!
-        raise Types::DefinitionError, "base already declared" if @base
-        raise Types::DefinitionError, "unsupported base" unless Types::NATIVE.include?(type)
+        raise DefinitionError, "base already declared" if @base
+        raise DefinitionError, "unsupported base for #{type_kind}" unless supported_base?(type)
 
         @base = type
       end
@@ -70,16 +75,20 @@ module Igniter
         params = predicate&.parameters
         unary = params&.size == 1 && %i[req opt].include?(params.first.first)
         symbol_proc = params == [[:req], [:rest]]
-        raise Types::DefinitionError, "a scalar rule takes one candidate" unless unary || symbol_proc
+        raise DefinitionError, "a #{type_kind} rule takes one candidate" unless unary || symbol_proc
 
         register_rule(name, predicate, nil)
       end
 
       def admit(candidate, path)
         seal!
-        return reject_at(path, :wrong_type) unless candidate.instance_of?(@base)
-
         value = Types.admit(@base, candidate, path)
+        if value.is_a?(Violation)
+          return value unless value.path == path
+
+          return reject_at(path, value.code)
+        end
+
         @rules.each do |key, (predicate, _)|
           return reject_at(path, :rule_failed, key) unless predicate.call(value)
         end
@@ -89,13 +98,36 @@ module Igniter
       private
 
       def validate_definition!
-        raise Types::DefinitionError, "missing scalar base" unless @base
+        raise DefinitionError, "missing #{type_kind} base" unless @base
       end
 
       def shape
         { base: @base.name }
       end
     end
+  end
+
+  class Scalar < Type
+    extend Types::Refinement
+
+    def self.supported_base?(type)
+      Types::NATIVE.include?(type)
+    end
+    private_class_method :supported_base?
+  end
+
+  class Collection < Type
+    extend Types::Refinement
+
+    def self.base_type
+      seal!
+      @base
+    end
+
+    def self.supported_base?(type)
+      type.is_a?(Types::Applied) && %i[List NonEmptyList].include?(type.kind)
+    end
+    private_class_method :supported_base?
   end
 end
 
