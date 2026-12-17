@@ -22,7 +22,9 @@ module Igniter
             end
             next unless node.kind == :compose
 
-            bindings[node.name] = { output: node.attribute(:output_name), inputs: node.attribute(:inputs) }.freeze
+            sources = node.attribute(:inputs)
+            sources = sources.merge(node.attribute(:projections)).freeze if node.attribute?(:projections)
+            bindings[node.name] = { output: node.attribute(:output_name), inputs: sources }.freeze
           end
           ports = { inputs: inputs.freeze, nodes: nodes.freeze, outputs: outputs.freeze }.freeze
           { ports: ports, bindings: bindings.freeze }
@@ -106,19 +108,38 @@ module Igniter
               issue(:invalid_port_binding, node, "input :#{target.name} requires a source port symbol")
               next
             end
-            connect(node, source, target.name, target.attributes[:port_type])
+            path = node.attributes.dig(:projections, target.name)
+            connect(node, source, target.name, target.attributes[:port_type], path: path)
           end
         end
 
-        def connect(node, source, target, expected)
+        def connect(node, source, target, expected, path: nil)
           return issue(:forward_reference, node, "requires a preceding typed producer :#{source}") unless @producers.key?(source)
 
           actual = @producers.fetch(source)
           return unless actual && expected
+
+          if path
+            actual = projected_type(node, path, actual, target, expected)
+            return unless actual
+          end
           return if actual == expected
 
-          issue(:port_type_mismatch, node, "#{source}: #{actual.name} -> #{target}: #{expected.name}",
-                source: source, target: target, actual: actual.name, expected: expected.name)
+          label = path ? path.join(".") : source
+          issue(:port_type_mismatch, node, "#{label}: #{actual.name} -> #{target}: #{expected.name}",
+                source: path || source, target: target, actual: actual.name, expected: expected.name)
+        end
+
+        def projected_type(node, path, type, target, expected)
+          path.drop(1).each do |field|
+            unless type.is_a?(Class) && type < Igniter::Record && type.fields.key?(field)
+              return issue(:invalid_port_projection, node,
+                           "#{path.join(".")} -> #{target}: #{expected.name}; #{type.name} has no declared record field :#{field}",
+                           source: path, target: target, field: field, actual: type.name, expected: expected.name)
+            end
+            type = type.fields.fetch(field)
+          end
+          type
         end
 
         def issue(code, node, detail, **metadata)

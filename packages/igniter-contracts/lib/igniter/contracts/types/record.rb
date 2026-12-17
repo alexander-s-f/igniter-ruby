@@ -58,6 +58,14 @@ module Igniter
         @attributes
       end
 
+      # Traverse the admitted snapshot, never a user-defined reader or to_h override.
+      ATTRIBUTES = instance_method(:to_h)
+      private_constant :ATTRIBUTES
+
+      def self.project(value, path)
+        path.drop(1).reduce(value) { |record, key| ATTRIBUTES.bind_call(record).fetch(key) }
+      end
+
       def deconstruct_keys(_keys)
         @attributes
       end

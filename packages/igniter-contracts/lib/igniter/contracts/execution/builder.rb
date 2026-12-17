@@ -10,11 +10,41 @@ module Igniter
           builder
         end
 
-        attr_reader :profile, :operations
+        attr_reader :profile, :operations, :findings
 
         def initialize(profile:)
           @profile = profile
           @operations = []
+          @findings = []
+          @scope = Object.new.freeze
+        end
+
+        def port(name)
+          raise ArgumentError, "port expects a symbol" unless name.is_a?(Symbol)
+
+          PortReference.new(@scope, [name])
+        end
+
+        def resolve_bindings(node, inputs, typed:)
+          return [inputs, {}] unless inputs.any? { |_target, source| source.is_a?(PortReference) }
+
+          projections = {}
+          roots = inputs.to_h do |target, source|
+            next [target, source] unless source.is_a?(PortReference)
+
+            unless typed && source.belongs_to?(@scope)
+              code = typed ? :foreign_port_reference : :untyped_port_reference
+              reason = typed ? "belongs to another graph" : "requires a typed child"
+              findings << ValidationFinding.new(
+                code: code, subjects: [node],
+                message: "compose :#{node} input :#{target}: #{source.path.join(".")} #{reason}",
+                metadata: { source: source.path, target: target }
+              )
+            end
+            projections[target] = source.path if source.path.length > 1
+            [target, source.path.first]
+          end
+          [roots.freeze, projections.freeze]
         end
 
         def semantics
@@ -33,6 +63,9 @@ module Igniter
           end
 
           operations << Operation.new(kind: normalized_kind, name: name, attributes: attributes)
+          return port(name.to_sym) if attributes.key?(:port_type) && %i[input compute compose].include?(normalized_kind)
+
+          operations
         end
 
         def method_missing(name, *args, **kwargs, &block)

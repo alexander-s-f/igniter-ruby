@@ -146,7 +146,7 @@ run.output(:quote)       # => 1000
 run.explain[:ports]      # => { inputs: { base: :admitted }, nodes: { quote: :reused }, outputs: { quote: :reused } }
 ```
 
-**Compile.** Bind whole ports by symbol in declaration order. Required
+**Compile.** Bind whole ports by symbol or use a [record field](#typed-references-and-projections). Required
 block keywords supply dependencies; for a service use
 `compute :quote, returns: Cents, depends_on: :base, call: Quote`.
 A direct edge must match the declared type, including list and option
@@ -162,7 +162,60 @@ A rejection raises `Igniter::Types::AdmissionError` with a structured
 Direct bindings reuse admitted values; a Ruby block returning a bare scalar
 is a new boundary. `explain` reads recorded decisions, not input values.
 Saga, Incremental and custom child invokers reject typed plans rather than
-bypass admission. Field projections and variant narrowing are not supported.
+bypass admission.
+
+### Typed references and projections
+
+Bind a child input directly to an admitted record field. Here the raw list
+and the billable list have the same type; the **path** decides which one
+Pricing receives.
+
+```ruby
+require "igniter/extensions/contracts"
+
+class SearchCriteria < Igniter::Record
+  field :services, Igniter::List[Symbol]
+end
+
+class VisitPricing < Igniter::Contract
+  define do
+    input :services, Igniter::List[Symbol]
+
+    compute :price, returns: Integer do |services:|
+      5000 + services.sum { |id| { washer: 3000, dryer: 2000 }.fetch(id) }
+    end
+
+    output :price, Integer
+  end
+end
+
+env = Igniter::Contracts.with(Igniter::Extensions::Contracts::ComposePack)
+plan = env.compile do
+  input :services, Igniter::List[Symbol]
+
+  criteria = compute :criteria, returns: SearchCriteria do |services:|
+    { services: services.uniq }
+  end
+
+  compute(:quote, VisitPricing, services: criteria.services)
+  output :quote, Integer
+end
+
+plan.describe.dig(:bindings, :quote, :inputs) # => { services: [:criteria, :services] }
+run = env.execute(plan, inputs: { services: %i[dryer washer dryer] })
+run.output(:quote) # => 10000 (binding :services directly would charge 12000)
+```
+
+Typed `input` and `compute` return immutable references local to one graph.
+`criteria.services` and `port(:criteria)[:services]` compile to the same edge.
+Use brackets for a name that collides with a reference method, e.g. `[:path]`.
+Inside a Ruby computation, a `|criteria:|` parameter is the actual record;
+capturing a definition-time reference is not a way to read a runtime value.
+
+The dependency is the root producer. Following declared record fields adds
+no execution step and reuses the admitted value without calling readers or
+running rules again. A list, option or variant may be bound whole, but
+indexing, traversing an option and narrowing a variant are not supported.
 
 ## Ergonomics
 

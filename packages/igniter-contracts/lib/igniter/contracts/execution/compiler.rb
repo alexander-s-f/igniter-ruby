@@ -12,7 +12,7 @@ module Igniter
           def compilation_report(profile:, &block)
             builder = Builder.build(profile: profile, &block)
             operations = normalize(builder.operations, profile: profile)
-            findings = validate(operations, profile: profile)
+            findings = builder.findings + validate(operations, profile: profile)
             semantics = builder.declared_semantics
             findings.concat(semantics.validate(operations)) if semantics
             validation_report = ValidationReport.new(

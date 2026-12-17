@@ -12,7 +12,13 @@ module Igniter
           def initialize(node, state, path)
             @graph = node.attribute(:compiled_graph)
             @path = path.freeze
-            super(node.attribute(:inputs).transform_values { |source| state.fetch(source) })
+            values = node.attribute(:inputs).to_h do |target, source|
+              value = state.fetch(source)
+              projection = node.attributes.dig(:projections, target)
+              value = Types::Value.project(value, projection) if projection
+              [target, value]
+            end
+            super(values)
           end
         end
         private_constant :BoundInputs

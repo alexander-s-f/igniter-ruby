@@ -57,7 +57,6 @@ module Igniter
           def compose_keyword
             Igniter::Contracts::DslKeyword.new(:compose) do |name, builder:, contract: nil, inputs: {}, output: nil, via: nil, typed: false, &block|
               compiled_graph = compile_contract(name: name, contract: contract, profile: builder.profile, block: block)
-              input_map = normalize_inputs(inputs)
               selection = output&.to_sym
               ports = {}
               if typed || compiled_graph.typed?
@@ -66,6 +65,9 @@ module Igniter
                 selected = outputs.find { |op| op.name == selection }
                 ports[:port_type] = selected && selected.attributes[:port_type]
               end
+
+              input_map, projections = builder.resolve_bindings(name, normalize_inputs(inputs), typed: ports.key?(:port_type))
+              ports[:projections] = projections unless projections.empty?
 
               builder.add_operation(
                 kind: :compose,
