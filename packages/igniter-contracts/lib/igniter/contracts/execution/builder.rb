@@ -36,6 +36,8 @@ module Igniter
         end
 
         def method_missing(name, *args, **kwargs, &block)
+          raise ArgumentError, "builder: is reserved by the contract DSL" if kwargs.key?(:builder)
+
           keyword = profile.dsl_keyword(name) { raise UnknownDslKeywordError, "unknown DSL keyword #{name}" }
           keyword.call(*args, builder: self, **kwargs, &block)
         end

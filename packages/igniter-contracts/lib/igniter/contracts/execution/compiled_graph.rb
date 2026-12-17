@@ -6,8 +6,13 @@ module Igniter
       CompiledGraph = Struct.new(:operations, :profile_fingerprint, :semantics, keyword_init: true) do
         def initialize(operations:, profile_fingerprint:, semantics: nil)
           frozen_operations = operations.freeze
+          @typed = operations.any? { |op| op.attribute?(:port_type) }
           super(operations: frozen_operations, profile_fingerprint: profile_fingerprint, semantics: semantics)
           freeze
+        end
+
+        def typed?
+          @typed
         end
 
         def describe
@@ -18,12 +23,14 @@ module Igniter
             child = op.attributes[:compiled_graph]
             children[op.name] = child.describe if child.is_a?(CompiledGraph)
           end
-          (semantics || Semantics.new.snapshot).merge(
+          description = (semantics || Semantics.new.snapshot).merge(
             inputs: operations.select { |op| op.kind == :input }.map(&:name).freeze,
             outputs: operations.select(&:output?).map(&:name).freeze,
             children: children.freeze,
             rejections: rejections.freeze
-          ).freeze
+          )
+          description.merge!(TypedPorts.describe(operations)) if typed?
+          description.freeze
         end
 
         def to_h

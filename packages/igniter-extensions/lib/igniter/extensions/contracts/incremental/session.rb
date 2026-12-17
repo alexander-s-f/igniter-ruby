@@ -8,6 +8,8 @@ module Igniter
           attr_reader :compiled_graph, :profile
 
           def initialize(compiled_graph:, profile:)
+            raise Igniter::Contracts::Error, "Incremental does not support typed ports; use inline execution" if compiled_graph.typed?
+
             has_exit = compiled_graph.operations.any? { |op| op.kind == :finish }
             raise Igniter::Contracts::Error, "Incremental does not support finish; use inline execution" if has_exit
 

@@ -36,15 +36,17 @@ module Igniter
           @steps << step.freeze
         end
 
-        def finish(outputs, finished_by)
+        def finish(outputs, finished_by, ports: nil)
           outcomes = @semantics.fetch(:outcomes, {}).to_h do |name, entries|
             [name, resolve(entries, outputs.fetch(name), finished_by).freeze]
           end
-          {
+          explanation = {
             purpose: @semantics[:purpose], outcomes: outcomes.freeze,
             finished_by: finished_by, steps: @steps.freeze,
             skipped: FlowControl.skipped(@graph, finished_by).freeze
-          }.freeze
+          }
+          explanation[:ports] = ports if ports
+          explanation.freeze
         end
 
         private

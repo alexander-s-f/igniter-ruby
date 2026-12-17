@@ -37,6 +37,8 @@ module Igniter
           output: NodeType.new(kind: :output, metadata: { category: :terminal })
         }.freeze
 
+        OMITTED = Object.new.freeze
+
         BASELINE_DSL_KEYWORDS = {
           purpose: DslKeyword.new(:purpose, lambda { |text, builder:|
             builder.semantics.purpose(text)
@@ -44,13 +46,23 @@ module Igniter
           rule: DslKeyword.new(:rule, lambda { |node, text, builder:, observe: nil|
             builder.semantics.rule(node, text, observe: observe)
           }),
-          input: DslKeyword.new(:input, lambda { |name, builder:, **attributes|
+          input: DslKeyword.new(:input, lambda { |name, type = OMITTED, builder:, **attributes|
+            attributes[:port_type] = type unless type.equal?(OMITTED)
             builder.add_operation(kind: :input, name: name, **attributes)
           }),
           const: DslKeyword.new(:const, lambda { |name, value, builder:|
             builder.add_operation(kind: :const, name: name, value: value)
           }),
-          compute: DslKeyword.new(:compute, lambda { |name, builder:, **attributes, &block|
+          compute: DslKeyword.new(:compute, lambda { |name, child = OMITTED, builder:, **attributes, &block|
+            unless child.equal?(OMITTED)
+              raise ArgumentError, "child compute does not take a block" if block
+
+              selection = child.is_a?(Contract::OutputSelection) ? child : Contract::OutputSelection.new(child, nil)
+              raise ArgumentError, "expected a child contract or output selector" unless selection.contract.is_a?(Class) && selection.contract < Contract
+
+              next builder.compose(name, contract: selection.contract, inputs: attributes, output: selection.name, typed: true)
+            end
+
             normalized_attributes = attributes.dup
             normalized_attributes[:callable] = normalized_attributes.delete(:call) if normalized_attributes.key?(:call)
             if normalized_attributes.key?(:using)
@@ -64,6 +76,14 @@ module Igniter
               end
             end
             normalized_attributes[:callable] = block if block
+            if normalized_attributes.key?(:returns)
+              normalized_attributes[:port_type] = normalized_attributes.delete(:returns)
+              if block && !normalized_attributes.key?(:depends_on)
+                keys = block.parameters.filter_map { |kind, key| key if kind == :keyreq }
+                keys.delete(:evidence) if normalized_attributes.key?(:rejects)
+                normalized_attributes[:depends_on] = keys
+              end
+            end
             builder.add_operation(kind: :compute, name: name, **normalized_attributes)
           }),
           effect: DslKeyword.new(:effect, lambda { |name, using:, builder:, callable: nil, **attributes, &block|
@@ -73,7 +93,8 @@ module Igniter
             normalized_attributes[:callable] = callable if callable && !block
             builder.add_operation(kind: :effect, name: name, **normalized_attributes)
           }),
-          output: DslKeyword.new(:output, lambda { |name, builder:, **attributes, &block|
+          output: DslKeyword.new(:output, lambda { |name, type = OMITTED, builder:, **attributes, &block|
+            attributes[:port_type] = type unless type.equal?(OMITTED)
             builder.semantics.outcomes(name, &block) if block
             builder.add_operation(kind: :output, name: name, **attributes)
           })

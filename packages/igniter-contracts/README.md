@@ -59,8 +59,7 @@ reference/parity material during the rewrite, not the public architecture.
 ## Value contracts
 
 Use a scalar to constrain a native value, a record for related fields, and a
-variant for alternatives. Admission is explicit here: graph ports do not yet
-validate these types.
+variant for alternatives. Admit a value directly or at a [typed port](#typed-ports).
 
 ```ruby
 require "igniter-contracts"
@@ -111,6 +110,59 @@ invalid.violation.rule # => :positive_window
   `.describe` for the schema and `admission.explain` for the recorded decision;
   neither runs predicates or includes candidate data. Keep `must` blocks pure:
   Ruby does not sandbox them.
+
+## Typed ports
+
+A positional type on an input or output, or `returns:` on a Ruby computation,
+opts the graph into checked ports. Declare every input, compute result and
+public output. Existing `type:` metadata alone does not opt in.
+
+```ruby
+require "igniter/extensions/contracts"
+
+class Cents < Igniter::Scalar
+  base Integer
+  must(:nonnegative) { |amount| amount >= 0 }
+end
+
+class Pricing < Igniter::Contract
+  define do
+    input :fee, Cents
+    compute(:price, returns: Cents) { |fee:| fee * 2 }
+    output :price, Cents
+  end
+end
+
+env = Igniter::Contracts.with(Igniter::Extensions::Contracts::ComposePack)
+plan = env.compile do
+  input :base, Cents
+  compute :quote, Pricing, fee: :base
+  output :quote, Cents
+end
+
+plan.describe[:bindings] # => { quote: { output: :price, inputs: { fee: :base } } }
+run = env.execute(plan, inputs: { base: 500 })
+run.output(:quote)       # => 1000
+run.explain[:ports]      # => { inputs: { base: :admitted }, nodes: { quote: :reused }, outputs: { quote: :reused } }
+```
+
+**Compile.** Bind whole ports by symbol in declaration order. Required
+block keywords supply dependencies; for a service use
+`compute :quote, returns: Cents, depends_on: :base, call: Quote`.
+A direct edge must match the declared type, including list and option
+arguments. Two different Integer-based scalars are not interchangeable.
+A child requires ComposePack. With one public output, `Pricing` and
+`Pricing[:price]` select the same port; with several, select explicitly.
+Child keywords are bindings, not compute options. `builder:` is reserved.
+
+**Run.** Inline execution checks the input set before running nodes. A
+fresh Ruby return or raw `finish` replacement is admitted before publication.
+A rejection raises `Igniter::Types::AdmissionError` with a structured
+`violation`; a bad price in this example has path `[:quote, :price]`.
+Direct bindings reuse admitted values; a Ruby block returning a bare scalar
+is a new boundary. `explain` reads recorded decisions, not input values.
+Saga, Incremental and custom child invokers reject typed plans rather than
+bypass admission. Field projections and variant narrowing are not supported.
 
 ## Ergonomics
 

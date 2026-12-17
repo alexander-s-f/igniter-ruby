@@ -13,7 +13,7 @@ module Igniter
 
             normalized_attributes = attributes.dup
             dependencies = Array(attributes[:depends_on]).map(&:to_sym)
-            normalized_attributes[:depends_on] = dependencies if attributes.key?(:depends_on)
+            normalized_attributes[:depends_on] = dependencies.freeze if attributes.key?(:depends_on)
             if attributes.key?(:rejects)
               raise ArgumentError, "rejects: requires a compute node" unless operation.kind == :compute
               raise ArgumentError, "compute :#{operation.name} reserves evidence: for rejects:" if dependencies.include?(:evidence)

@@ -8,7 +8,8 @@ module Igniter
           def execute(compiled_graph, inputs:, profile:)
             validate_profile!(compiled_graph, profile: profile)
 
-            normalized_inputs = NamedValues.new(inputs)
+            ports = PortAdmission.new(compiled_graph, inputs) if compiled_graph.typed?
+            normalized_inputs = NamedValues.new(inputs) unless ports
             state = MutableNamedValues.new
             outputs = MutableNamedValues.new
             finished_by = nil
@@ -16,13 +17,15 @@ module Igniter
 
             compiled_graph.operations.each do |operation|
               handler = profile.runtime_handler(operation.kind)
-              value = handler.call(operation: operation, state: state, outputs: outputs, inputs: normalized_inputs,
+              arguments = ports ? ports.inputs_for(operation, state) : normalized_inputs
+              value = handler.call(operation: operation, state: state, outputs: outputs, inputs: arguments,
                                    profile: profile, &trace.receiver(operation))
+              value = ports.accept(operation, value) if ports
               trace.record(operation, value)
               if operation.kind == :finish
                 next if value.nil?
 
-                FlowControl.complete(compiled_graph, operation, value, outputs)
+                FlowControl.complete(compiled_graph, operation, value, outputs, ports: ports)
                 finished_by = operation.name
                 break
               end
@@ -35,7 +38,7 @@ module Igniter
               state: state.snapshot,
               outputs: outputs.snapshot,
               finished_by: finished_by,
-              explanation: trace.finish(outputs, finished_by),
+              explanation: trace.finish(outputs, finished_by, ports: ports&.snapshot),
               profile_fingerprint: profile.fingerprint,
               compiled_graph: compiled_graph
             )

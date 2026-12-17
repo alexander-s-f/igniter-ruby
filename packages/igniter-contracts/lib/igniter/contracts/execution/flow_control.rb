@@ -36,12 +36,17 @@ module Igniter
                                 message: "#{operation.kind} :#{operation.name} #{message}")
         end
 
-        def complete(graph, operation, decision, outputs)
-          names = graph.operations.select(&:output?).map(&:name).uniq
+        def complete(graph, operation, decision, outputs, ports: nil)
+          declarations = graph.operations.select(&:output?).uniq(&:name)
+          names = declarations.map(&:name)
           valid = decision.is_a?(Hash) && decision.size == names.size && names.all? { |name| decision.key?(name) }
           raise Error, "finish :#{operation.name} must return nil or exactly these outputs: #{names.join(", ")}" unless valid
 
-          names.each { |name| outputs.write(name, decision.fetch(name)) }
+          declarations.each do |port|
+            value = decision.fetch(port.name)
+            value = ports.early_output(port, value, operation.name) if ports
+            outputs.write(port.name, value)
+          end
         end
 
         def skipped(graph, finished_by)

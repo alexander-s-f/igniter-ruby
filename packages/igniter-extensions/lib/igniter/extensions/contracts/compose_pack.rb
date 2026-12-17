@@ -55,9 +55,17 @@ module Igniter
           end
 
           def compose_keyword
-            Igniter::Contracts::DslKeyword.new(:compose) do |name, builder:, contract: nil, inputs: {}, output: nil, via: nil, &block|
+            Igniter::Contracts::DslKeyword.new(:compose) do |name, builder:, contract: nil, inputs: {}, output: nil, via: nil, typed: false, &block|
               compiled_graph = compile_contract(name: name, contract: contract, profile: builder.profile, block: block)
               input_map = normalize_inputs(inputs)
+              selection = output&.to_sym
+              ports = {}
+              if typed || compiled_graph.typed?
+                outputs = compiled_graph.operations.select(&:output?)
+                selection ||= outputs.first.name if outputs.one?
+                selected = outputs.find { |op| op.name == selection }
+                ports[:port_type] = selected && selected.attributes[:port_type]
+              end
 
               builder.add_operation(
                 kind: :compose,
@@ -65,8 +73,9 @@ module Igniter
                 depends_on: extract_dependencies(input_map),
                 inputs: input_map,
                 compiled_graph: compiled_graph,
-                output_name: output&.to_sym,
-                invoker: via
+                output_name: selection,
+                invoker: via,
+                **ports
               )
             end
           end
@@ -117,6 +126,24 @@ module Igniter
             end
 
             findings.concat(compose_operations.filter_map { |operation| input_mismatch(operation) })
+            compose_operations.each do |op|
+              next unless op.attribute?(:port_type)
+
+              if op.attribute(:invoker)
+                findings << Igniter::Contracts::ValidationFinding.new(
+                  code: :unsupported_typed_invoker, subjects: [op.name],
+                  message: "compose :#{op.name} requires local invocation for typed bindings"
+                )
+              end
+              next if op.attribute(:output_name)
+
+              names = compose_output_names(op.attribute(:compiled_graph))
+              details = names.empty? ? "has no outputs" : "requires Child[:name]; choose from #{names.join(", ")}"
+              findings << Igniter::Contracts::ValidationFinding.new(
+                code: :unresolved_compose_output, subjects: [op.name], metadata: { candidates: names },
+                message: "compose :#{op.name} #{details}"
+              )
+            end
 
             missing_outputs = compose_operations.filter_map do |operation|
               output_name = operation.attributes[:output_name]
@@ -153,8 +180,8 @@ module Igniter
             )]
           end
 
-          def handle_compose(operation:, state:, profile:, **)
-            nested_inputs = resolve_inputs(operation, state: state)
+          def handle_compose(operation:, state:, profile:, inputs:, **)
+            nested_inputs = operation.attribute?(:port_type) ? inputs : resolve_inputs(operation, state: state)
             invocation = Invocation.new(
               operation: operation,
               compiled_graph: operation.attributes.fetch(:compiled_graph),

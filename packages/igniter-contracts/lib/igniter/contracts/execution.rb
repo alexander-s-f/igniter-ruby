@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "execution/baseline_normalizers"
+require_relative "execution/typed_ports"
 require_relative "execution/baseline_validators"
 require_relative "execution/baseline_runtime"
 require_relative "execution/flow_control"
@@ -8,6 +9,7 @@ require_relative "execution/const_runtime"
 require_relative "execution/inline_executor"
 require_relative "execution/operation"
 require_relative "execution/named_values"
+require_relative "execution/port_admission"
 require_relative "execution/mutable_named_values"
 require_relative "execution/effect_invocation"
 require_relative "execution/execution_request"

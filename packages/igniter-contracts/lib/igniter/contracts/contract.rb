@@ -2,6 +2,8 @@
 
 module Igniter
   class Contract
+    OutputSelection = Struct.new(:contract, :name)
+
     class ResultReader
       def initialize(outputs)
         @outputs = outputs
@@ -46,6 +48,10 @@ module Igniter
         self
       end
 
+      def [](output)
+        OutputSelection.new(self, output.to_sym).freeze
+      end
+
       def definition_block
         @definition_block || raise(Contracts::Error, "#{name || self} does not define a contract")
       end
@@ -84,8 +90,7 @@ module Igniter
 
     def initialize(inputs = nil, profile: self.class.profile, **keyword_inputs)
       @profile = profile
-      @inputs = normalize_inputs(inputs, keyword_inputs)
-      run!
+      run!(normalize_inputs(inputs, keyword_inputs))
     end
 
     def result
@@ -113,8 +118,7 @@ module Igniter
     end
 
     def update_inputs(inputs = nil, **keyword_inputs)
-      @inputs = @inputs.merge(normalize_inputs(inputs, keyword_inputs))
-      run!
+      run!(@inputs.merge(normalize_inputs(inputs, keyword_inputs)))
       self
     end
 
@@ -129,8 +133,11 @@ module Igniter
 
     private
 
-    def run!
-      @execution_result = Contracts.execute(self.class.compile(profile: profile), inputs: inputs, profile: profile)
+    def run!(candidate)
+      graph = self.class.compile(profile: profile)
+      run = Contracts.execute(graph, inputs: candidate, profile: profile)
+      @inputs = graph.typed? ? candidate.keys.to_h { |key| [key, run.state.fetch(key)] }.freeze : candidate
+      @execution_result = run
     end
 
     def normalize_inputs(inputs, keyword_inputs)

@@ -146,8 +146,10 @@ module Igniter
           )]
         end
 
-        def validate_types(operations:, profile: nil) # rubocop:disable Lint/UnusedMethodArgument
-          []
+        def validate_types(operations:, **)
+          return [] unless operations.any? { |op| op.attribute?(:port_type) }
+
+          TypedPorts.new.validate(operations)
         end
       end
     end

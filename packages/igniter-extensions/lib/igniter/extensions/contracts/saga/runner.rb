@@ -8,6 +8,8 @@ module Igniter
 
         class Runner
           def initialize(compiled_graph:, profile:, compensations:)
+            raise Igniter::Contracts::Error, "Saga does not support typed ports; use inline execution" if compiled_graph.typed?
+
             has_exit = compiled_graph.operations.any? { |op| op.kind == :finish }
             raise Igniter::Contracts::Error, "Saga does not support finish; use inline execution" if has_exit
 
