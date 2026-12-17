@@ -56,6 +56,72 @@ RSpec.describe Igniter::Contracts::Compiler do
     expect(compiled.operations[1].attributes[:depends_on]).to eq([:amount])
   end
 
+  it "rejects a self dependency before execution without any optional packs" do
+    expect do
+      Igniter::Contracts.compile do
+        compute(:quote, depends_on: "quote") { raise "must not execute" }
+        output :quote
+      end
+    end.to raise_error(Igniter::Contracts::ValidationError, /quote -> quote/)
+  end
+
+  it "reports the actual cycle, excluding nodes that only depend on it" do
+    report = Igniter::Contracts.compilation_report do
+      input :zip
+      compute(:result, depends_on: %i[zip a]) { nil }
+      compute(:a, depends_on: :b) { nil }
+      compute(:b, depends_on: :c) { nil }
+      compute(:c, depends_on: :a) { nil }
+      output :result
+    end
+
+    expect(report.compiled_graph).to be_nil
+    finding = report.validation_report.findings.fetch(0)
+    expect(finding.code).to eq(:dependency_cycle)
+    expect(finding.subjects).to eq(%i[a b c])
+    expect(finding.message).to include("a -> b -> c -> a")
+  end
+
+  it "checks dependencies across effects even outside the selected output" do
+    kernel = Igniter::Contracts.build_kernel
+    kernel.effects.register(:audit, ->(invocation:) { invocation.payload })
+    report = Igniter::Contracts.validation_report(profile: kernel.finalize) do
+      input :amount
+      compute(:total, depends_on: :receipt) { nil }
+      effect(:receipt, using: :audit, depends_on: :total) { nil }
+      output :amount
+    end
+
+    expect(report.findings.map(&:code)).to eq([:dependency_cycle])
+  end
+
+  it "rejects cycles even when an early exit could skip them" do
+    profile = Igniter::Contracts.build_profile(Igniter::Contracts::FlowControlPack)
+    report = Igniter::Contracts.validation_report(profile: profile) do
+      input :amount
+      finish(:empty, depends_on: :amount) { |amount:| { total: 0 } if amount.zero? }
+      compute(:total, depends_on: %i[amount tax]) { nil }
+      compute(:tax, depends_on: :total) { nil }
+      output :total
+    end
+
+    expect(report.findings.map(&:code)).to eq([:dependency_cycle])
+  end
+
+  it "allows shared dependencies and an output referring to its producer after a finish" do
+    profile = Igniter::Contracts.build_profile(Igniter::Contracts::FlowControlPack)
+    graph = Igniter::Contracts.compile(profile: profile) do
+      input :amount
+      compute(:tax, depends_on: :amount) { |amount:| amount / 10 }
+      compute(:base, depends_on: :amount) { |amount:| amount }
+      finish(:empty, depends_on: :base) { |base:| { total: 0 } if base.zero? }
+      compute(:total, depends_on: %i[tax base]) { |tax:, base:| tax + base }
+      output :total
+    end
+
+    expect(Igniter::Contracts.execute(graph, inputs: { amount: 10 }, profile: profile).output(:total)).to eq(11)
+  end
+
   it "builds a structured validation report without raising" do
     report = Igniter::Contracts.validation_report do
       compute :tax, depends_on: [:amount] do |amount:|

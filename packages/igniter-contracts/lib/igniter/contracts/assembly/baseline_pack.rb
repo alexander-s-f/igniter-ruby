@@ -17,6 +17,7 @@ module Igniter
               PackManifest.validator(:uniqueness),
               PackManifest.validator(:outputs),
               PackManifest.validator(:dependencies),
+              PackManifest.validator(:dependency_cycles),
               PackManifest.validator(:callables),
               PackManifest.validator(:effect_dependencies),
               PackManifest.validator(:effect_payload_builders),
@@ -122,6 +123,7 @@ module Igniter
           kernel.validators.register(:uniqueness, Execution::BaselineValidators.method(:validate_uniqueness))
           kernel.validators.register(:outputs, Execution::BaselineValidators.method(:validate_outputs))
           kernel.validators.register(:dependencies, Execution::BaselineValidators.method(:validate_dependencies))
+          kernel.validators.register(:dependency_cycles, Execution::BaselineValidators.method(:validate_dependency_cycles))
           kernel.validators.register(:callables, Execution::BaselineValidators.method(:validate_callables))
           kernel.validators.register(:effect_dependencies, Execution::BaselineValidators.method(:validate_effect_dependencies))
           kernel.validators.register(:effect_payload_builders, Execution::BaselineValidators.method(:validate_effect_payload_builders))

@@ -94,6 +94,11 @@ contract.update_inputs(order_total: 150)
 contract.output(:gross_total)
 ```
 
+The baseline compiler checks all declared dependencies, even on branches that
+could be skipped. A `dependency_cycle` finding names the first cycle in dependency
+order (e.g. `total -> tax -> total`), excluding callers outside the loop.
+This check does not reorder operations or require `FlowControlPack`.
+
 Unknown executor, effect and DSL keyword errors indicate missing registrations.
 A `KeyError` raised inside a registered handler or compute block propagates unchanged.
 

@@ -48,6 +48,48 @@ module Igniter
           )]
         end
 
+        def validate_dependency_cycles(operations:, **)
+          remaining = {}
+          operations.each do |op|
+            next if op.output? || op.kind == :finish
+            return [] if remaining.key?(op.name) # Uniqueness must resolve ambiguous producers first.
+
+            remaining[op.name] = Array(op.attributes[:depends_on]).reverse
+          end
+
+          cycle = dependency_cycle(remaining)
+          return [] unless cycle
+
+          [ValidationFinding.new(
+            code: :dependency_cycle,
+            message: "dependency cycle: #{(cycle + [cycle.first]).join(" -> ")}",
+            subjects: cycle
+          )]
+        end
+
+        # Iterative DFS over private work lists. Only an edge back into the active
+        # path closes a cycle; completed nodes and missing dependencies are skipped.
+        def dependency_cycle(remaining)
+          remaining.each_key do |root|
+            path = [root]
+            active = { root => 0 }
+            until path.empty?
+              dependency = remaining.fetch(path.last).pop
+              if dependency.nil?
+                remaining.delete(path.last)
+                active.delete(path.pop)
+              elsif active.key?(dependency)
+                return path.drop(active.fetch(dependency))
+              elsif remaining.key?(dependency)
+                active[dependency] = path.length
+                path << dependency
+              end
+            end
+          end
+          nil
+        end
+        private_class_method :dependency_cycle
+
         def validate_callables(operations:, profile: nil) # rubocop:disable Lint/UnusedMethodArgument
           missing = operations.select { |operation| operation.kind == :compute }
                               .reject { |operation| operation.attributes[:callable].respond_to?(:call) }
