@@ -56,6 +56,62 @@ reference/parity material during the rewrite, not the public architecture.
 - packs
 - a tiny baseline pack
 
+## Value contracts
+
+Use a scalar to constrain a native value, a record for related fields, and a
+variant for alternatives. Admission is explicit here: graph ports do not yet
+validate these types.
+
+```ruby
+require "igniter-contracts"
+
+class UsdCents < Igniter::Scalar
+  base Integer
+  must(:nonnegative) { |amount| amount >= 0 }
+end
+
+class Offer < Igniter::Record
+  field :start_at, Time
+  field :end_at, Time
+  field :price_cents, Igniter::Option[UsdCents]
+  must(:positive_window) { |start_at:, end_at:| end_at > start_at }
+end
+
+class SearchResult < Igniter::Variant
+  case_of :no_availability, "No suitable visit window."
+  case_of :offers_ready, "Available visits.", offers: Igniter::NonEmptyList[Offer]
+end
+
+start = Time.utc(2026, 12, 17, 12)
+visit = { start_at: start, end_at: start + 3600, price_cents: 0 }
+result = SearchResult.build(tag: SearchResult.offers_ready, offers: [visit])
+result.value!.offers.first.price_cents # => 0
+
+invalid = SearchResult.build(tag: :offers_ready, offers: [visit.merge(end_at: start)])
+invalid.violation.path # => [:offers_ready, :offers, 0]
+invalid.violation.rule # => :positive_window
+```
+
+- `.check(candidate)` returns an admission with `success?`, `value` or
+  `violation`. Records and variants also accept keyword fields via `.build`.
+  `.build!` and `value!` raise `Igniter::Types::AdmissionError` on rejection.
+  A valid `no_availability` is a success. Exceptions in predicates propagate.
+- Native fields and scalar bases support String, Symbol, Integer, Float, Time,
+  TrueClass and FalseClass. No parsing, coercion or defaults. Use
+  `Igniter::List[T]` for ordered arrays, `Igniter::NonEmptyList[T]` to require
+  an item, and `Igniter::Option[T]` to allow nil on a **required** key.
+  Nested options are rejected.
+- Exact symbol-keyed hashes become immutable instances with named readers and
+  Ruby pattern matching. The same admitted record or variant can be reused
+  without replaying predicates. Detached native scalars are checked again.
+- `.variants` lists case descriptors. Import selected payload-free cases with
+  `cases_from CoverageResult, only: %i[outside_service_area select_services]`.
+  Tag readers are shortcuts for symbols, never constructors.
+- A type is sealed on first use, including nesting and `.describe`. Use
+  `.describe` for the schema and `admission.explain` for the recorded decision;
+  neither runs predicates or includes candidate data. Keep `must` blocks pure:
+  Ruby does not sandbox them.
+
 ## Ergonomics
 
 You can still work directly with `Kernel` and `Profile`, but the public facade
