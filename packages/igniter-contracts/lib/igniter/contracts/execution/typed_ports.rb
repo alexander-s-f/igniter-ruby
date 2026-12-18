@@ -6,7 +6,7 @@ module Igniter
       # Check declarations in execution order. Ruby blocks are opaque producers;
       # only public outputs and direct child bindings promise a type on both ends.
       class TypedPorts
-        def self.describe(operations)
+        def self.describe(operations, catalog)
           inputs = {}
           nodes = {}
           outputs = {}
@@ -14,7 +14,7 @@ module Igniter
           operations.each do |node|
             next unless node.attribute?(:port_type)
 
-            type = node.attribute(:port_type).name
+            type = catalog.reference(node.attribute(:port_type))
             case node.kind
             when :input then inputs[node.name] = type
             when :output then outputs[node.name] = type

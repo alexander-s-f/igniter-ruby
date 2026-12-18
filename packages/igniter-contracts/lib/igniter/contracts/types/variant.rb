@@ -76,12 +76,12 @@ module Igniter
         new({ tag: tag }.merge(values))
       end
 
-      def shape
+      def shape(&reference)
         cases = @variants.transform_values do |descriptor|
-          { description: descriptor.description, origin: descriptor.origin.name,
-            fields: descriptor.fields.transform_values(&:name) }
+          { description: descriptor.description, origin: yield(descriptor.origin),
+            fields: descriptor.fields.transform_values(&reference).freeze }.freeze
         end
-        { variants: cases }
+        { variants: cases.freeze }
       end
     end
   end

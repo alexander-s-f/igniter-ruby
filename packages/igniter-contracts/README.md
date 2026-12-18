@@ -206,10 +206,27 @@ plan = env.compile do
 end
 
 plan.describe[:bindings] # => { quote: { output: :price, inputs: { fee: :base } } }
+info = plan.describe
+price = info.dig(:children, :quote, :ports, :outputs, :price)
+info[:types].fetch(price) # => { name: "Cents", kind: :scalar, purpose: nil, rules: [:nonnegative], base: "Integer" }
 run = env.execute(plan, inputs: { base: 500 })
 run.output(:quote)       # => 1000
 run.explain[:ports]      # => { inputs: { base: :admitted }, nodes: { quote: :reused }, outputs: { quote: :reused } }
 ```
+
+**Inspect.** A typed graph and all its children share one immutable `:types`
+index at the root of `describe`. Follow port references into it before a run,
+even for branches that may never execute. Names normally serve as references;
+anonymous or colliding definitions get local identifiers. Use the references
+from the same description, not parsed type names or persisted IDs.
+
+- Refinements point to a `:base`; records expose `:fields` and the declared
+  keywords of each rule under `:rule_inputs`. Predicates stay private.
+- A variant lists `:variants` with their descriptions, origin and payload fields.
+  Each list or option links its `:element`; a map links its `:key` and `:value`.
+- For a single declaration use `Cents.describe`, `Igniter::List[Cents].describe`
+  or `Igniter::Types.describe(Integer)`. These show one level, not a graph.
+  Untyped graphs have no type index. Runtime reports do not embed schemas.
 
 **Compile.** Bind whole ports by symbol or use a [record field](#typed-references-and-projections).
 Prefer explicit dependencies so a reader can follow the graph without

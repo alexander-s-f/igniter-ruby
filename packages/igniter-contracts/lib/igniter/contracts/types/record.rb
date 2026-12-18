@@ -139,8 +139,9 @@ module Igniter
         new(values)
       end
 
-      def shape
-        { fields: @fields.transform_values(&:name) }
+      def shape(&reference)
+        { fields: @fields.transform_values(&reference).freeze,
+          rule_inputs: @rules.transform_values(&:last).freeze }
       end
     end
   end

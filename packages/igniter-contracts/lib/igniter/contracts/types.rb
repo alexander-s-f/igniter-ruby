@@ -3,6 +3,7 @@
 require_relative "types/admission"
 require_relative "types/applied"
 require_relative "types/map"
+require_relative "types/catalog"
 
 module Igniter
   # A restricted contract: one candidate in, one admitted value or violation out.
@@ -35,10 +36,11 @@ module Igniter
         self
       end
 
-      def describe
+      def describe(&reference)
         seal!
-        { name: name, kind: type_kind,
-          purpose: @purpose, rules: @rules.keys }.merge(shape)
+        reference ||= Types::NAME
+        details = shape(&reference)
+        { name: name, kind: type_kind, purpose: @purpose, rules: @rules.keys.freeze }.merge(details).freeze
       end
 
       private
@@ -108,7 +110,7 @@ module Igniter
       end
 
       def shape
-        { base: @base.name }
+        { base: yield(@base) }
       end
     end
   end

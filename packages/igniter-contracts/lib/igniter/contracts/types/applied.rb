@@ -24,6 +24,11 @@ module Igniter
         "#{kind}[#{element.name}]"
       end
 
+      def describe(&reference)
+        { name: name.freeze, kind: { List: :list, NonEmptyList: :non_empty_list, Option: :option }.fetch(kind),
+          element: (reference || NAME).call(element) }.freeze
+      end
+
       def admit(candidate, path)
         if kind == :Option
           return nil if candidate.nil?

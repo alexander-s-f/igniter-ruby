@@ -24,6 +24,11 @@ module Igniter
         "Map[#{key_type.name}, #{value_type.name}]"
       end
 
+      def describe(&reference)
+        reference ||= NAME
+        { name: name.freeze, kind: :map, key: reference.call(key_type), value: reference.call(value_type) }.freeze
+      end
+
       def admit(candidate, path)
         return reject_at(path, :wrong_type) unless candidate.instance_of?(Hash)
 

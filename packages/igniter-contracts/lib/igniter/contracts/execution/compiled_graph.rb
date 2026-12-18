@@ -24,12 +24,19 @@ module Igniter
         end
 
         def describe
+          catalog = Types::Catalog.new
+          description = describe_graph(catalog)
+          description[:types] = catalog.definitions.freeze unless catalog.definitions.empty?
+          description.freeze
+        end
+
+        def describe_graph(catalog)
           children = {}
           rejections = {}
           operations.each do |op|
             rejections[op.name] = op.attribute(:rejects) if op.kind == :compute && op.attribute?(:rejects)
             child = op.attributes[:compiled_graph]
-            children[op.name] = child.describe if child.is_a?(CompiledGraph)
+            children[op.name] = child.describe_graph(catalog).freeze if child.is_a?(CompiledGraph)
           end
           description = (semantics || Semantics.new.snapshot).merge(
             inputs: operations.select { |op| op.kind == :input }.map(&:name).freeze,
@@ -37,10 +44,11 @@ module Igniter
             children: children.freeze,
             rejections: rejections.freeze
           )
-          description.merge!(TypedPorts.describe(operations)) if typed?
+          description.merge!(TypedPorts.describe(operations, catalog)) if typed?
           description[:routes] = routes if routes
-          description.freeze
+          description
         end
+        protected :describe_graph
 
         def to_h
           result = {
