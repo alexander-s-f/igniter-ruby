@@ -118,7 +118,8 @@ module Igniter
             data[:decision] = event[:decision] if event && event[:decision]
             if node.attribute?(:port_type)
               data[:type] = node.attribute(:port_type).name&.freeze
-              data[:bindings] = node.attribute(:inputs).merge(node.attributes.fetch(:projections, {})).freeze if node.kind == :compose
+              bindings = node.input_bindings
+              data[:bindings] = bindings if bindings
             end
             data.freeze
           end

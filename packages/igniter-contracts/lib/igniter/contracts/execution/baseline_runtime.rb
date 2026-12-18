@@ -50,6 +50,8 @@ module Igniter
         end
 
         def resolve_dependency_values(operation, state:)
+          return PortAdmission.arguments(operation, state) if operation.kind == :compute && operation.attribute?(:inputs)
+
           Array(operation.attributes[:depends_on]).each_with_object({}) do |dependency, memo|
             memo[dependency.to_sym] = state.fetch(dependency.to_sym)
           end

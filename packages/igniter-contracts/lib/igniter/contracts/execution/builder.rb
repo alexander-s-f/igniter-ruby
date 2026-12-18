@@ -34,11 +34,20 @@ module Igniter
           unless ambiguous.empty?
             findings << ValidationFinding.new(
               code: :explicit_dependencies_required, subjects: [name],
-              message: "compute :#{name} requires explicit depends_on: for optional or variadic parameters: #{ambiguous.join(", ")}",
+              message: "compute :#{name} requires explicit depends_on: or inputs: for optional or variadic parameters: #{ambiguous.join(", ")}",
               metadata: { ambiguous: ambiguous.freeze }
             )
           end
           signature.required - injected
+        end
+
+        def callable_bindings(name, inputs)
+          raise ArgumentError, "compute :#{name} inputs: expects a keyword-to-port map" unless inputs.is_a?(Hash) && inputs.keys.all?(Symbol)
+
+          roots, paths = resolve_bindings(name, inputs.dup.freeze, typed: true, kind: :compute)
+          bindings = { inputs: roots, depends_on: roots.values.grep(Symbol).uniq }
+          bindings[:projections] = paths unless paths.empty?
+          bindings
         end
 
         def resolve_bindings(node, inputs, typed:, kind: :compose)

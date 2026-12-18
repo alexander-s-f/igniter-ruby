@@ -12,19 +12,20 @@ module Igniter
           def initialize(node, state, path)
             @graph = node.attribute(:compiled_graph)
             @path = path.freeze
-            values = node.attribute(:inputs).each_key.to_h do |target|
-              [target, BoundInputs.read(node, target, state)]
-            end
-            super(values)
-          end
-
-          def self.read(node, key, state)
-            value = state.fetch(node.attribute(:inputs).fetch(key))
-            projection = node.attributes.dig(:projections, key)
-            projection ? Types::Value.project(value, projection) : value
+            super(PortAdmission.arguments(node, state))
           end
         end
         private_constant :BoundInputs
+
+        def self.arguments(node, state)
+          node.attribute(:inputs).each_key.to_h { |key| [key, read(node, key, state)] }
+        end
+
+        def self.read(node, key, state)
+          value = state.fetch(node.attribute(:inputs).fetch(key))
+          projection = node.attributes.dig(:projections, key)
+          projection ? Types::Value.project(value, projection) : value
+        end
 
         def initialize(graph, inputs)
           bound = inputs.is_a?(BoundInputs) && inputs.graph.equal?(graph)
@@ -57,7 +58,7 @@ module Igniter
           descriptor = type.variants.fetch(tag)
           attributes = { tag: tag }
           descriptor.fields.each do |key, field_type|
-            value = BoundInputs.read(exit_node, key, state)
+            value = PortAdmission.read(exit_node, key, state)
             if field_type.is_a?(Types::Applied) && field_type.kind == :NonEmptyList && value.empty?
               path = @path + [exit_node.name, port.name, tag, key]
               violation = Types::Violation.new(type: field_type.name, path: path.freeze, code: :empty_list)

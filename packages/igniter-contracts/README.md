@@ -250,11 +250,11 @@ For this simple signature, `compute :price, returns: Cents, call: Quote`
 would produce the same edges.
 
 For a typed Ruby compute (`returns:`), use **one** implementation: a block
-or `call:` (service, Method or Proc). Without `depends_on:`, required keywords
+or `call:` (service, Method or Proc). Without `depends_on:` or `inputs:`, required keywords
 define the edges in signature order. No service is called during compilation.
 With `rejects:`, the runtime supplies `evidence:`; never list it as an input.
 
-Optional keywords and variadic arguments require an explicit list. For
+Optional keywords and variadic arguments require an explicit list or map. For
 `Quote.call(fee:, tax: 0)`, choose `depends_on: :fee` to use the default
 or `depends_on: %i[fee tax]` to pass both. Use `depends_on: []` to pass no
 graph inputs. Positional parameters cannot bind a port. A
@@ -279,6 +279,34 @@ bypass admission.
 
 ### Typed references and projections
 
+**Ruby callables.** Use `inputs:` instead of `depends_on:` when the arguments
+need different names or only part of a record. The map is complete; omitted
+keys are never inferred. An empty map passes no graph values.
+
+```ruby
+class Schedule < Igniter::Record
+  field :start_at, Time
+end
+
+visit_end = ->(at:, minutes:) { at + minutes * 60 }
+plan = Igniter::Contracts.compile do
+  schedule = input :schedule, Schedule
+  input :duration, Integer
+  compute :ends, returns: Time, call: visit_end,
+          inputs: { at: schedule.start_at, minutes: :duration }
+  output :ends, Time
+end
+
+plan.describe.dig(:bindings, :ends, :inputs) # => { at: [:schedule, :start_at], minutes: :duration }
+```
+
+The compiler checks the source paths against the declared types and the map
+keys against the Ruby signature. A plain Ruby keyword has no declared target
+type. Use a typed child when both ends must promise a type. A block accepts
+the same map. Only unique root ports become dependencies; `rejects:` still
+injects `evidence:` separately. Reports retain paths even for skipped calls.
+
+**Child contracts.**
 Bind a child input directly to an admitted record field. The public selection
 allows duplicates; Pricing requires sorted, distinct services. An empty list
 is sorted and distinct.

@@ -64,8 +64,16 @@ module Igniter
             end
 
             raise ArgumentError, "compute :#{name} accepts either call: or a block" if block && attributes.key?(:call)
+            raise ArgumentError, "compute :#{name} projections are derived from inputs:" if attributes.key?(:projections)
 
             normalized_attributes = attributes.dup
+            if attributes.key?(:inputs)
+              typed = attributes.key?(:returns) && (block || attributes.key?(:call)) && !attributes.key?(:using)
+              raise ArgumentError, "compute :#{name} inputs: requires returns: and a block or call:" unless typed
+              raise ArgumentError, "compute :#{name} cannot combine inputs: and depends_on:" if attributes.key?(:depends_on)
+
+              normalized_attributes.merge!(builder.callable_bindings(name, attributes.fetch(:inputs)))
+            end
             normalized_attributes[:callable] = normalized_attributes.delete(:call) if normalized_attributes.key?(:call)
             if normalized_attributes.key?(:using)
               raise ArgumentError, "rejects: requires a compute block or call:" if normalized_attributes.key?(:rejects)
@@ -80,7 +88,7 @@ module Igniter
             normalized_attributes[:callable] = block if block
             if normalized_attributes.key?(:returns)
               normalized_attributes[:port_type] = normalized_attributes.delete(:returns)
-              if !attributes.key?(:depends_on) && (block || attributes.key?(:call))
+              if !normalized_attributes.key?(:depends_on) && (block || attributes.key?(:call))
                 normalized_attributes[:depends_on] = builder.infer_dependencies(
                   name, normalized_attributes[:callable], evidence: attributes.key?(:rejects)
                 )

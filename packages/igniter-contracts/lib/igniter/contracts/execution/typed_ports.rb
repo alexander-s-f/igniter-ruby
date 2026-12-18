@@ -20,11 +20,12 @@ module Igniter
             when :output then outputs[node.name] = type
             else nodes[node.name] = type
             end
-            next unless node.kind == :compose
+            sources = node.input_bindings
+            next unless sources
 
-            sources = node.attribute(:inputs)
-            sources = sources.merge(node.attribute(:projections)).freeze if node.attribute?(:projections)
-            bindings[node.name] = { output: node.attribute(:output_name), inputs: sources }.freeze
+            binding = { inputs: sources }
+            binding[:output] = node.attribute(:output_name) if node.kind == :compose
+            bindings[node.name] = binding.freeze
           end
           ports = { inputs: inputs.freeze, nodes: nodes.freeze, outputs: outputs.freeze }.freeze
           { ports: ports, bindings: bindings.freeze }
@@ -76,6 +77,13 @@ module Igniter
         end
 
         def check_order(node)
+          if node.kind == :compute && node.attribute?(:inputs)
+            # A Ruby signature declares keywords, not destination types.
+            return node.attribute(:inputs).each do |key, source|
+              connect(node, source, key, path: node.attributes.dig(:projections, key))
+            end
+          end
+
           Array(node.attributes[:depends_on]).each do |name|
             next if @producers.key?(name)
 
@@ -87,7 +95,7 @@ module Igniter
           callable = node.attributes[:callable]
           return unless callable.respond_to?(:call)
 
-          keys = Array(node.attributes[:depends_on]).dup
+          keys = node.attribute?(:inputs) ? node.attribute(:inputs).keys : Array(node.attributes[:depends_on]).dup
           keys << :evidence if node.attribute?(:rejects)
           errors = CallableSignature.new(callable).mismatches(keys)
           return if errors.empty?
@@ -138,17 +146,13 @@ module Igniter
           end
         end
 
-        def connect(node, source, target, expected, path: nil)
+        def connect(node, source, target, expected = nil, path: nil)
           return issue(:invalid_port_binding, node, "input :#{target} requires a source port symbol") unless source.is_a?(Symbol)
           return issue(:forward_reference, node, "requires a preceding typed producer :#{source}") unless @producers.key?(source)
 
           actual = @producers.fetch(source)
+          actual = projected_type(node, path, actual, target, expected) if actual && path
           return unless actual && expected
-
-          if path
-            actual = projected_type(node, path, actual, target, expected)
-            return unless actual
-          end
           return if compatible?(actual, expected, finish: node.kind == :finish)
 
           label = path ? path.join(".") : source
@@ -180,12 +184,13 @@ module Igniter
             if OutcomePlan.variant?(type) && !fields
               return issue(:invalid_port_projection, node,
                            "#{path.join(".")} -> #{target} requires a preceding finish with continue_on: for :#{path.first}",
-                           source: path, target: target, field: field, actual: type.name, expected: expected.name)
+                           source: path, target: target, field: field, actual: type.name, expected: expected&.name)
             end
             unless fields&.key?(field)
+              destination = expected ? "#{target}: #{expected.name}" : target
               return issue(:invalid_port_projection, node,
-                           "#{path.join(".")} -> #{target}: #{expected.name}; #{type.name} has no declared record field :#{field}",
-                           source: path, target: target, field: field, actual: type.name, expected: expected.name)
+                           "#{path.join(".")} -> #{destination}; #{type.name} has no declared record field :#{field}",
+                           source: path, target: target, field: field, actual: type.name, expected: expected&.name)
             end
             type = fields.fetch(field)
           end

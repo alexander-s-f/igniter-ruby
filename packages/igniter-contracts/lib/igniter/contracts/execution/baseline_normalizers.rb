@@ -16,7 +16,9 @@ module Igniter
             normalized_attributes[:depends_on] = dependencies.freeze if attributes.key?(:depends_on)
             if attributes.key?(:rejects)
               raise ArgumentError, "rejects: requires a compute node" unless operation.kind == :compute
-              raise ArgumentError, "compute :#{operation.name} reserves evidence: for rejects:" if dependencies.include?(:evidence)
+
+              keywords = attributes.fetch(:inputs, dependencies)
+              raise ArgumentError, "compute :#{operation.name} reserves evidence: for rejects:" if keywords.include?(:evidence)
 
               normalized_attributes[:rejects] = DecisionEvidence.catalog(attributes[:rejects])
             end

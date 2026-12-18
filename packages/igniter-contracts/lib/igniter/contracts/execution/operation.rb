@@ -29,6 +29,13 @@ module Igniter
           kind == :output
         end
 
+        def input_bindings
+          return unless %i[compose compute].include?(kind) && attribute?(:inputs)
+
+          roots = attribute(:inputs)
+          attribute?(:projections) ? roots.merge(attribute(:projections)).freeze : roots
+        end
+
         def to_h
           {
             kind: kind,
