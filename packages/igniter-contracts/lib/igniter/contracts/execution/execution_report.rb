@@ -121,6 +121,7 @@ module Igniter
             data = { node: node.name, kind: node.kind, path: path, status: status }
             data[:depends_on] = node.attribute(:depends_on) if node.attribute?(:depends_on)
             data[:decision] = event[:decision] if event && event[:decision]
+            data[:origin] = event[:origin] if event && event[:origin]
             if node.attribute?(:port_type)
               data[:type] = node.attribute(:port_type).name&.freeze
               bindings = node.input_bindings

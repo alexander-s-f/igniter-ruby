@@ -26,9 +26,11 @@ module Igniter
           emit(node, :started)
         end
 
-        def completed(node, returned:)
+        def completed(node, returned:, origin: nil)
           if node.kind == :finish
             emit(node, :completed, decision: returned ? :return : :pass)
+          elsif node.kind == :fact
+            emit(node, :completed, origin: origin)
           else
             emit(node, :completed)
           end

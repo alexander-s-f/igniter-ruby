@@ -59,6 +59,7 @@ module Igniter
         def step(operation, materialize: nil)
           @observer&.started(operation)
           value = invoke(operation)
+          origin = value.first if operation.kind == :fact
           value = @ports.accept(operation, value) if @ports
           if operation.kind == :finish
             unless value.nil?
@@ -71,7 +72,7 @@ module Igniter
           end
 
           @trace.record(operation, value)
-          @observer&.completed(operation, returned: !@finished_by.nil?)
+          @observer&.completed(operation, returned: !@finished_by.nil?, origin: origin)
         rescue StandardError => e
           @observer&.failed(operation, e) do |child|
             @trace.interrupted(operation, child: child, ports: @ports&.snapshot)

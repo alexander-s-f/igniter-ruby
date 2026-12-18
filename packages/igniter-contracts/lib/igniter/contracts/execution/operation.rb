@@ -29,6 +29,11 @@ module Igniter
           kind == :output
         end
 
+        def source?
+          kind == :input && attributes[:source] == true && attributes[:port_type].is_a?(Class) &&
+            attributes[:port_type] < Igniter::Source
+        end
+
         def input_bindings
           return unless %i[compose compute].include?(kind) && attribute?(:inputs)
 

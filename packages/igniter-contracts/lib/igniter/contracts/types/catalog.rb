@@ -29,7 +29,11 @@ module Igniter
         # Reserve before following a variant's reference to its own origin.
         @references[type] = name.freeze
         @definitions[name] = nil
-        @definitions[name] = Types.describe(type) { |child| reference(child) }
+        @definitions[name] = if type.is_a?(Class) && type < Igniter::Source
+                               { name: type.name, kind: :source }.freeze
+                             else
+                               Types.describe(type) { |child| reference(child) }
+                             end
         name
       end
     end

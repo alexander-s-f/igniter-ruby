@@ -42,6 +42,10 @@ module Igniter
 
         def accept(node, candidate)
           case node.kind
+          when :fact
+            origin, value = candidate
+            @receipts[:nodes][node.name] = origin
+            return value
           when :compute then return admit!(node, candidate, :nodes)
           when :compose then @receipts[:nodes][node.name] = :reused
           when :output then @receipts[:outputs][node.name] = :reused
@@ -107,6 +111,16 @@ module Igniter
         end
 
         def admit!(port, candidate, group, path = @path + [port.name])
+          if port.source?
+            unless candidate.instance_of?(Igniter::Source::Binding) &&
+                   candidate.schema.equal?(port.attribute(:port_type)) && !candidate.closed?
+              violation = Types::Violation.new(type: port.attribute(:port_type).name, path: path.freeze, code: :invalid_source)
+              raise Types::AdmissionError, violation.freeze
+            end
+            @receipts[group][port.name] = :bound
+            return candidate
+          end
+
           value = Types.admit(port.attribute(:port_type), candidate, path)
           raise Types::AdmissionError, value if value.is_a?(Types::Violation)
 

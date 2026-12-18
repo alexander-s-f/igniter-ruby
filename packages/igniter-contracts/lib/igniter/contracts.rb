@@ -7,6 +7,7 @@ require_relative "contracts/execution"
 require_relative "contracts/contractable"
 require_relative "contracts/contract"
 require_relative "contracts/types"
+require_relative "contracts/source"
 
 module Igniter
   module Contracts
@@ -27,6 +28,7 @@ module Igniter
     ProjectPack = Assembly::ProjectPack
     StepResultPack = Assembly::StepResultPack
     FlowControlPack = Assembly::FlowControlPack
+    SourcePack = Assembly::SourcePack
 
     CompiledGraph = Execution::CompiledGraph
     Builder = Execution::Builder

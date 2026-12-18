@@ -27,14 +27,13 @@ module Igniter
           seen[operations] = true
           operations.all? do |op|
             case op.kind
-            when :input, :compute, :const, :output then true
+            when :input, :fact, :compute, :const, :output then true
             when :finish then op.attribute?(:route)
             when :compose then !op.attributes[:invoker] && supported?(op.attribute(:compiled_graph).operations, seen)
             else false
             end
           end
         end
-        private_class_method :supported?
 
         def initialize(output, operations)
           @inputs = operations.select { |op| op.kind == :input }.freeze

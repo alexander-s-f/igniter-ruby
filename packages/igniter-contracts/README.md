@@ -279,6 +279,37 @@ or container is a new boundary. `explain` reads recorded decisions, not input va
 Saga, Incremental and custom child invokers reject typed plans rather than
 bypass admission.
 
+### Typed source (local P1)
+
+Enable `Igniter::Contracts::SourcePack` alongside `FlowControlPack` in a
+typed graph with planned finishes. Declare a schema and explicitly import
+facts by name; the provider implements the same zero-argument methods.
+
+```ruby
+class Inventory < Igniter::Source
+  fact :remaining, Integer
+end
+
+# Inside define:
+source :stock, Inventory, only: [:remaining]
+
+# At the call site, after building a stable snapshot:
+Inventory.bind(snapshot) do |stock|
+  Availability.execute(stock:)
+  Summary.execute(stock:)
+end
+```
+
+The adapter owns snapshot consistency. A binding is for sequential, inline
+use. It shares admitted values (including nil and zero) or failures between
+consumers until closed; a new bind starts empty. Block exit closes it.
+Ordinary inputs and binding identity are checked before stepping. A fact
+is a planned producer, not a callable input: an unused segment never reads
+it, while every dependency of a reached guard is prepared before Ruby runs.
+The report distinguishes skipped facts, first reads and reuse, without
+publishing provider values. No eager fallback for unplannable graphs.
+See [typed source specs](spec/igniter/contracts/typed_source_spec.rb).
+
 ### Typed references and projections
 
 **Ruby callables.** Use `inputs:` instead of `depends_on:` when the arguments

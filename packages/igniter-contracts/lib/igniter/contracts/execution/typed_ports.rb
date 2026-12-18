@@ -43,10 +43,11 @@ module Igniter
 
         def validate(operations)
           routed = operations.find { |node| node.output? && node.attribute?(:routed_outcomes) }
+          validate_sources(operations, routed) if operations.any?(&:source?)
           operations.each do |node|
             check_order(node) unless node.kind == :compose
             check_exit(node, routed.attribute(:port_type)) if routed && node.kind == :finish && node.attribute?(:route)
-            next unless %i[input compute compose output].include?(node.kind)
+            next unless %i[input fact compute compose output].include?(node.kind)
 
             type = declaration(node)
             if node.output?
@@ -64,8 +65,23 @@ module Igniter
 
         private
 
+        # A linear fallback would force every imported fact before the first
+        # guard. Keep a binding opaque except for its facts and typed children.
+        def validate_sources(operations, routed)
+          sources = operations.select(&:source?).map(&:name)
+          fact = operations.find { |node| node.kind == :fact }
+          issue(:unplanned_fact, fact, "requires a plannable typed finish graph") if fact && !(routed && ExecutionPlan.supported?(operations))
+          operations.each do |node|
+            next if %i[fact compose].include?(node.kind)
+            next if (node.attributes.fetch(:depends_on, []) & sources).empty?
+
+            issue(:opaque_source, node, "depend on an imported fact, not the source binding")
+          end
+        end
+
         def declaration(node)
           return issue(:missing_port_type, node, "requires an explicit type") unless node.attribute?(:port_type)
+          return node.attribute(:port_type) if node.source?
 
           if node.kind == :compose && !node.attributes[:port_type]
             # ComposePack reports unknown or ambiguous selections itself.
