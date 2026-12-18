@@ -129,12 +129,20 @@ module CallableBindings
       expect(calls.size).to eq(1)
       expect(calls.first).to equal(coverage.providers)
 
+      grouped = contracts.compile(profile: profile) do
+        coverage = input :coverage, Coverage
+        compute :provider, returns: String, call: choose, inputs: { candidates: coverage.providers }
+        output :result, Result do
+          finish :not_covered, coverage.is.outside
+          finish :ready, inputs: [:provider]
+        end
+      end
+      expect(grouped.describe).to eq(plan.describe.except(:contract))
+
       report = contracts.compilation_report(profile: profile) do
         coverage = input :coverage, Coverage
         compute :provider, returns: String, call: choose, inputs: { candidates: coverage.providers }
-        finish :not_covered, coverage.is.outside
-        finish :ready, inputs: [:provider]
-        output :result, Result
+        output :provider, String
       end
       expect(report.findings.map(&:code)).to eq([:invalid_port_projection])
       expect(report.findings.first.message).to include("coverage.providers", "candidates", "finish", "coverage.is.")

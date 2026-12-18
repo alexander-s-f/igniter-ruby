@@ -57,6 +57,24 @@ module BookingOutcomes
     end
   end
 
+  class AvailabilityResult < Igniter::Variant
+    case_of :no_availability, "No visits."
+    case_of :available, "Visits.", slots: Igniter::NonEmptyList[Integer]
+  end
+
+  class FindVisits < Igniter::Contract
+    self.profile = Igniter::Contracts.build_profile(Igniter::Extensions::Contracts::ComposePack, Igniter::Contracts::FlowControlPack)
+
+    define do
+      input :providers, Providers
+      compute(:slots, Availability, providers: :providers)
+      output :availability, AvailabilityResult do
+        finish(:no_availability) { |slots:| slots.empty? }
+        finish :available, inputs: [:slots]
+      end
+    end
+  end
+
   RSpec.describe "Typed outcomes and narrowing" do
     let(:env) { Igniter::Contracts.with(Igniter::Extensions::Contracts::ComposePack, Igniter::Contracts::FlowControlPack) }
     let(:calls) { [] }
@@ -101,7 +119,7 @@ module BookingOutcomes
       answer = Class.new(Igniter::Variant) do
         cases_from CoverageResult, only: :not_covered
         case_of :quote_ready, "Just the quote.", prices: Integer
-        case_of :no_availability, "No visits."
+        cases_from AvailabilityResult, only: :no_availability
         case_of :offers_ready, "Visits with quotes.", offers: Slots
       end
       pricing = Class.new(Igniter::Contract) do
@@ -117,15 +135,17 @@ module BookingOutcomes
         input :services, Igniter::List[Symbol]
         criteria = compute(:criteria, returns: Igniter::List[Symbol]) { |services:| services.uniq }
         coverage = compute(:coverage, Coverage, zip: :zip, services: criteria)
-        finish :not_covered, coverage.in.not_covered
-
+        availability = compute(:availability, FindVisits, providers: coverage.providers)
         compute(:prices, pricing, providers: coverage.providers)
-        finish(:quote_ready, inputs: [:prices]) { |mode:| mode == :quote }
-        compute(:availability, Availability, providers: coverage.providers)
-        finish(:no_slots, outcome: :no_availability) { |availability:| availability.empty? }
-        compute(:offers, returns: Slots) { |availability:, prices:| availability.map { |hour| hour * prices } }
-        finish :offers_ready, inputs: [:offers]
-        output :result, answer
+        compute :offers, returns: Slots, inputs: { slots: availability.slots, prices: :prices } do |slots:, prices:|
+          slots.map { |hour| hour * prices }
+        end
+        output :result, answer do
+          finish :not_covered, coverage.in.not_covered
+          finish(:quote_ready, inputs: [:prices]) { |mode:| mode == :quote }
+          finish :no_slots, availability.is.no_availability
+          finish :offers_ready, inputs: [:offers]
+        end
       end
 
       expected = [
@@ -139,10 +159,62 @@ module BookingOutcomes
       expect(quote.materialize.first).to equal(full.materialize.first)
       expect(quote.materialize.first.kind).to eq(:compose)
 
+      miss = env.execute(graph, inputs: { zip: "99999", services: [], mode: :quote })
+      expect(miss.output(:result).tag).to eq(:outside_service_area)
+      expect(miss.state.keys & %i[availability prices offers]).to be_empty
+      quoted = env.execute(graph, inputs: { zip: "10002", services: [:washer], mode: :quote })
+      expect(quoted.output(:result).prices).to eq(100)
+      expect(quoted.state.key?(:availability)).to be(false)
+      success = env.execute(graph, inputs: { zip: "10001", services: [:washer], mode: :full })
+      expect(success.output(:result).offers).to eq([1000, 1200])
+      expect(success.explain[:steps].count { |step| step[:node] == :prices }).to eq(1)
+
       # The new plan is not the execution report. Today's runtime is still eager.
       report = env.execution_report(graph, inputs: { zip: "10002", services: [:washer], mode: :full })
       expect(report.explain[:finished_by]).to eq(:no_slots)
       expect(report.trace).to include(include(path: [:prices], status: :completed))
+      expect(report.trace).not_to include(include(path: [:offers], status: :completed))
+    end
+
+    it "rejects checking availability before coverage and identifies the transitive demand" do
+      answer = Class.new(Igniter::Variant) do
+        cases_from CoverageResult, only: :not_covered
+        cases_from AvailabilityResult, only: :no_availability
+        case_of :ready, "Visits.", slots: Igniter::NonEmptyList[Integer]
+      end
+      report = env.compilation_report do
+        coverage = input :coverage, CoverageResult
+        compute(:eligible, returns: Providers, inputs: { list: coverage.providers }) { |list:| list }
+        availability = compute(:availability, FindVisits, providers: :eligible)
+        output :answer, answer do
+          finish :no_slots, availability.is.no_availability
+          finish :not_covered, coverage.in.not_covered
+          finish :ready, inputs: { slots: availability.slots }
+        end
+      end
+      expect(report.compiled_graph).to be_nil
+      expect(report.findings.map(&:code)).to eq([:invalid_port_projection])
+      error = report.findings.first
+      expect(error.subjects).to eq([:eligible])
+      expect(error.message).to include("coverage.providers", "no_slots", "prepare", "outside_service_area")
+      expect(error.metadata).to include(finish: :no_slots, phase: :prepare, remaining: CoverageResult.variants.keys)
+    end
+
+    it "checks both the actual field and its destination type after proving the path" do
+      [%i[providers port_type_mismatch], %i[unknown invalid_port_projection]].each do |field, expected|
+        report = env.compilation_report do
+          coverage = input :coverage, CoverageResult
+          input :services, Igniter::List[Symbol]
+          input :slots, Slots
+          compute(:check, Coverage, zip: coverage[field], services: :services)
+          output :answer, SearchResult do
+            finish :miss, coverage.in.not_covered
+            finish(:no_availability) { |check:| check.tag != :covered }
+            finish :offers_ready, inputs: { offers: :slots }
+          end
+        end
+        expect(report.findings.map(&:code)).to eq([expected])
+      end
     end
 
     it "does not publish a partial plan when a child contains an effect" do

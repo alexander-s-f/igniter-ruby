@@ -1,8 +1,8 @@
 # Reactive Finish & Execution Segments
 
 This is a specification for the Ruby contracts package. Output-scoped finish
-and compilation of demand segments are implemented. The current runtime
-still walks declarations; it does not execute the segments.
+and compilation of demand segments with path-sensitive typing are implemented.
+The current runtime walks a linear schedule; it does not execute the segments.
 
 ## Slice 1 — one owner for a typed result
 
@@ -38,9 +38,8 @@ end
 
 **Current lowering:** emit the same finish operations, in order, immediately
 before their output. Existing validators, trace and explanation apply.
-Producers still run in declaration order. Keep interleaved flat exits when
-a later computation depends on narrowing or must not run on an earlier miss.
-Moving such exits into an output block is **not** a mechanical migration.
+Declaration order is retained when already safe. See Slice 3 for projections
+that would otherwise read a variant field before the appropriate selector.
 
 ## Slice 2 — compiled segments
 
@@ -62,6 +61,29 @@ There is no segment plan for direct outputs, raw exits, explicit effects,
 custom invokers or unknown operation kinds, including those inside children.
 Absence means `graph.execution_plan` is `nil` and the description omits the
 key. A Ruby callable remains opaque; a plan is not proof of purity.
+
+## Slice 3 — path-sensitive typing
+
+A reference declares a dependency, not a read. For a projection unresolved
+in declaration order, locate its producer's first demand in the segments,
+including transitive dependencies. Check preparation before materialization.
+A direct payload binding belongs to its own finish's materialization.
+
+Only a structural selector on that exact source subtracts tags on a miss.
+The current finish cannot justify its own dependencies. A single remaining
+case exposes its fields; field existence and destination types still apply.
+Because a match returns and misses only subtract cases, a proof at first
+demand holds for all later demands. A failed proof reports the finish,
+phase, projection and remaining tags. Ruby guards never establish facts.
+
+For otherwise valid plannable graphs that need this proof, compile a linear
+schedule in first-demand order and check typed bindings on that schedule.
+Keep producer order within a stage. Unused declarations and their dependencies
+cannot move past their original eager consumers. Never use scheduling to
+repair a cycle, forward reference, unknown field or invalid route.
+
+This protects projections at runtime, but does **not** make guarded payloads
+lazy. The linear runtime can still compute prices before checking quote mode.
 
 ## Target — planned runtime
 
@@ -86,8 +108,7 @@ effects. No arbitrary jumps, event loop or dynamic graph discovery is required.
 Assume the existing booking graph plus a proposed `mode` input and a
 `quote_ready(prices)` case. This is a design example, not a lab API.
 The [composition spec](../../igniter-extensions/spec/igniter/extensions/contracts/typed_outcomes_spec.rb)
-tests this segment layout with interleaved exits. Grouping these particular
-exits requires path-sensitive typing, which is still pending.
+tests this grouped layout with both coverage and availability projections.
 
 ```ruby
 output :result, SearchResult do

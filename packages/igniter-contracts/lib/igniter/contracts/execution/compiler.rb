@@ -16,6 +16,7 @@ module Igniter
             findings = builder.findings + validate(operations, profile: profile)
             semantics = builder.declared_semantics
             findings.concat(semantics.validate(operations)) if semantics
+            operations, findings = PathTyping.resolve(operations, findings)
             validation_report = ValidationReport.new(
               operations: operations,
               semantics: semantics&.snapshot,

@@ -6,6 +6,9 @@ module Igniter
       # Check declarations in execution order. Ruby blocks are opaque producers;
       # only public outputs and direct child bindings promise a type on both ends.
       class TypedPorts
+        # Only a projection of the root variant can be proved by a later selector.
+        class UnprovenProjection < ValidationFinding; end
+
         def self.describe(operations, catalog)
           inputs = {}
           nodes = {}
@@ -33,7 +36,7 @@ module Igniter
 
         def initialize
           @producers = {}
-          @narrowed = {}
+          @remaining = {}
           @outputs = {}
           @findings = []
         end
@@ -123,10 +126,7 @@ module Igniter
         def check_exit(node, result)
           route = node.attribute(:route)
           if route.key?(:from)
-            root = route.fetch(:from)
-            type = @producers[root]
-            remaining = route[:remaining]
-            @narrowed[root] = type.variants.fetch(remaining.first) if remaining&.one?
+            @remaining[route.fetch(:from)] = route[:remaining]
             return
           end
 
@@ -179,14 +179,12 @@ module Igniter
           path.drop(1).each_with_index do |field, index|
             fields = if type.is_a?(Class) && type < Igniter::Record
                        type.fields
-                     elsif index.zero?
-                       @narrowed[path.first]&.fields
+                     elsif index.zero? && OutcomePlan.variant?(type)
+                       remaining = @remaining[path.first]
+                       type.variants.fetch(remaining.first).fields if remaining&.one?
                      end
-            if OutcomePlan.variant?(type) && !fields
-              return issue(:invalid_port_projection, node,
-                           "#{path.join(".")} -> #{target} requires a preceding finish on #{path.first}.is.<case> or #{path.first}.in.<group> leaving one case",
-                           source: path, target: target, field: field, actual: type.name, expected: expected&.name)
-            end
+            return unproven(node, path, target, field, type, expected, root: index.zero?) if OutcomePlan.variant?(type) && !fields
+
             unless fields&.key?(field)
               destination = expected ? "#{target}: #{expected.name}" : target
               return issue(:invalid_port_projection, node,
@@ -198,9 +196,18 @@ module Igniter
           type
         end
 
-        def issue(code, node, detail, **metadata)
-          @findings << ValidationFinding.new(code: code, message: "#{node.kind} :#{node.name} #{detail}",
-                                             subjects: [node.name], metadata: metadata)
+        def unproven(node, path, target, field, type, expected, root:)
+          source = path.first
+          detail = "#{path.join(".")} -> #{target} requires a preceding finish on #{source}.is.<case> or #{source}.in.<group> leaving one case"
+          metadata = { source: path, target: target, field: field, actual: type.name, expected: expected&.name }
+          metadata[:remaining] = @remaining[source] || type.variants.keys.freeze if root
+          finding = root ? UnprovenProjection : ValidationFinding
+          issue(:invalid_port_projection, node, detail, finding: finding, **metadata)
+        end
+
+        def issue(code, node, detail, finding: ValidationFinding, **metadata)
+          @findings << finding.new(code: code, message: "#{node.kind} :#{node.name} #{detail}",
+                                   subjects: [node.name], metadata: metadata)
           nil
         end
       end

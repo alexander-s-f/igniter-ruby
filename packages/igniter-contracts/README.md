@@ -415,12 +415,13 @@ end
 env = Igniter::Contracts.with(Igniter::Extensions::Contracts::ComposePack, Igniter::Contracts::FlowControlPack)
 plan = env.compile do
   coverage = input :coverage, CoverageResult
-  finish :not_covered, coverage.in.not_covered
-
   availability = compute(:availability, Availability, providers: coverage.providers)
-  finish :no_slots, availability.is.no_availability
-  finish :offers_ready, inputs: { starts: availability.slots }
-  output :result, SearchResult
+
+  output :result, SearchResult do
+    finish :not_covered, coverage.in.not_covered
+    finish :no_slots, availability.is.no_availability
+    finish :offers_ready, inputs: { starts: availability.slots }
+  end
 end
 
 run = env.execute(plan, inputs: { coverage: { tag: :covered, providers: [:north] } })
@@ -434,9 +435,12 @@ The first match wins. Inside the block, use the enclosing graph's references
 or `port(:name)`. Do not mix scoped and flat finishes in the same contract.
 An `outcome` description block is a separate form, not a routing table.
 
-Why is the parent above still flat? Scoped finishes run at the output's
-position. They do not defer upstream computations. The parent must exclude
-coverage misses **before** reading `coverage.providers` to call Availability.
+Declaring Availability does not read `coverage.providers`. The first finish
+that needs it is `no_slots`, after `not_covered` has left just `:covered`.
+Swap those exits and the compiler identifies the unsafe projection, the
+demanding finish, phase and remaining cases. Only structural selectors on
+the same producer narrow its type. This requires a plannable graph; keep
+explicitly ordered exits around effects.
 
 Inspect demand **before** a run via the compiled graph. `prepare` lists the
 producers needed to check the exit; `materialize` lists additional producers

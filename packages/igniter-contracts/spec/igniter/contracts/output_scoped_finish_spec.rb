@@ -114,16 +114,99 @@ module ScopedFinishes
       expect(report.findings.map(&:message)).to include(/unrouted cases: unsupported/, /missing fields: providers/)
     end
 
-    it "does not let a later selector justify an earlier unsafe projection" do
-      report = env.compilation_report do
+    it "reads an early declaration only on the path proving that its payload exists" do
+      calls = []
+      graph = env.compile do
         coverage = input :coverage, Coverage
-        compute(:providers, returns: Igniter::List[Symbol], inputs: { list: coverage.providers }) { |list:| list }
+        compute(:providers, returns: Igniter::List[Symbol], inputs: { list: coverage.providers }) do |list:|
+          calls << list
+          list
+        end
         output :answer, Answer do
           finish :miss, coverage.in.misses
           finish :selected, inputs: [:providers]
         end
       end
-      expect(report.findings.map(&:code)).to include(:invalid_port_projection)
+      expect(calls).to be_empty
+      miss = env.execute(graph, inputs: { coverage: { tag: :outside } })
+      expect(miss.output(:answer).tag).to eq(:outside)
+      expect(miss.explain[:skipped]).to eq(%i[providers selected])
+      expect(calls).to be_empty
+      hit = env.execute(graph, inputs: { coverage: { tag: :covered, providers: [:north] } })
+      expect(hit.output(:answer).providers).to eq([:north])
+      expect(calls).to eq([[:north]])
+    end
+
+    it "rejects a payload demanded before proof even if a later finish would be safe" do
+      answer = Class.new(Igniter::Variant) do
+        cases_from Coverage, only: :misses
+        case_of :fallback, "Fallback.", providers: Igniter::NonEmptyList[Symbol]
+        case_of :selected, "Selected.", providers: Igniter::NonEmptyList[Symbol]
+      end
+      report = env.compilation_report do
+        coverage = input :coverage, Coverage
+        compute(:providers, returns: Igniter::List[Symbol], inputs: { list: coverage.providers }) { |list:| list }
+        output :answer, answer do
+          finish(:fallback, outcome: :fallback, inputs: [:providers]) { false }
+          finish :miss, coverage.in.misses
+          finish :selected, inputs: [:providers]
+        end
+      end
+      expect(report.findings.map(&:code)).to eq([:invalid_port_projection])
+      expect(report.findings.first.metadata).to include(source: %i[coverage providers], finish: :fallback,
+                                                        phase: :materialize, remaining: %i[outside unsupported covered])
+    end
+
+    it "keeps both cases until the second selector and learns nothing from an opaque guard" do
+      answer = Class.new(Igniter::Variant) do
+        cases_from Coverage, only: :misses
+        case_of :paused, "Paused."
+        case_of :early, "Early."
+        case_of :selected, "Selected.", providers: Igniter::NonEmptyList[Symbol]
+      end
+      report = env.compilation_report do
+        coverage = input :coverage, Coverage
+        compute(:providers, returns: Igniter::List[Symbol], inputs: { list: coverage.providers }) { |list:| list }
+        output :answer, answer do
+          finish :outside, coverage.is.outside
+          finish(:paused) { |coverage:| coverage.tag != :covered }
+          finish(:early) { |providers:| providers.empty? }
+          finish :unsupported, coverage.is.unsupported
+          finish :selected, inputs: [:providers]
+        end
+      end
+      expect(report.findings.map(&:code)).to eq([:invalid_port_projection])
+      expect(report.findings.first.metadata).to include(finish: :early, phase: :prepare, remaining: %i[unsupported covered])
+    end
+
+    it "does not let a later finish hide an unsafe unused consumer" do
+      report = env.compilation_report do
+        coverage = input :coverage, Coverage
+        compute(:providers, returns: Igniter::List[Symbol], inputs: { list: coverage.providers }) { |list:| list }
+        compute(:unused, returns: Integer) { |providers:| providers.size }
+        output :answer, Answer do
+          finish :miss, coverage.in.misses
+          finish :selected, inputs: [:providers]
+        end
+      end
+      expect(report.findings.map(&:code)).to eq([:invalid_port_projection])
+      expect(report.findings.first.metadata).not_to have_key(:finish)
+    end
+
+    it "does not reorder a projection across an explicit effect" do
+      kernel = Igniter::Contracts.build_kernel(Igniter::Contracts::FlowControlPack)
+      kernel.effects.register(:notify, ->(invocation:) { raise "unexpected effect: #{invocation}" })
+      report = Igniter::Contracts.compilation_report(profile: kernel.finalize) do
+        coverage = input :coverage, Coverage
+        compute(:providers, returns: Igniter::List[Symbol], inputs: { list: coverage.providers }) { |list:| list }
+        effect(:send, using: :notify) { {} }
+        output :answer, Answer do
+          finish :miss, coverage.in.misses
+          finish :selected, inputs: [:providers]
+        end
+      end
+      expect(report.findings.map(&:code)).to eq([:invalid_port_projection])
+      expect(report.operations.map(&:name)).to eq(%i[coverage providers send miss selected answer])
     end
 
     it "keeps foreign references and graph declarations out of the output scope" do
