@@ -211,9 +211,39 @@ run.output(:quote)       # => 1000
 run.explain[:ports]      # => { inputs: { base: :admitted }, nodes: { quote: :reused }, outputs: { quote: :reused } }
 ```
 
-**Compile.** Bind whole ports by symbol or use a [record field](#typed-references-and-projections). Required
-block keywords supply dependencies; for a service use
-`compute :quote, returns: Cents, depends_on: :base, call: Quote`.
+**Compile.** Bind whole ports by symbol or use a [record field](#typed-references-and-projections).
+Prefer explicit dependencies so a reader can follow the graph without
+opening the service. Using `Cents` from the example above:
+
+```ruby
+module Quote
+  def self.call(fee:, tax:) = fee + tax
+end
+
+plan = Igniter::Contracts.compile do
+  input :fee, Cents
+  input :tax, Cents
+  compute :price, returns: Cents, depends_on: %i[fee tax], call: Quote
+  output :price, Cents
+end
+```
+
+The compiler checks the list as written; it never fills in missing names.
+For this simple signature, `compute :price, returns: Cents, call: Quote`
+would produce the same edges.
+
+For a typed Ruby compute (`returns:`), use **one** implementation: a block
+or `call:` (service, Method or Proc). Without `depends_on:`, required keywords
+define the edges in signature order. No service is called during compilation.
+With `rejects:`, the runtime supplies `evidence:`; never list it as an input.
+
+Optional keywords and variadic arguments require an explicit list. For
+`Quote.call(fee:, tax: 0)`, choose `depends_on: :fee` to use the default
+or `depends_on: %i[fee tax]` to pass both. Use `depends_on: []` to pass no
+graph inputs. Positional parameters cannot bind a port. A
+`port_argument_mismatch` finding names missing, unexpected or positional
+arguments; `explicit_dependencies_required` marks ambiguous inference.
+
 A direct edge must match the declared type, including list and option
 arguments, except for the collection/dictionary-to-base rule above. Two different
 Integer-based scalars are not interchangeable.

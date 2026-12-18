@@ -25,6 +25,22 @@ module Igniter
           PortReference.new(@scope, [name])
         end
 
+        def infer_dependencies(name, callable, evidence:)
+          return [] unless callable.respond_to?(:call) # The callable validator reports a missing implementation.
+
+          signature = CallableSignature.new(callable)
+          injected = evidence ? [:evidence] : []
+          ambiguous = signature.ambiguous - injected
+          unless ambiguous.empty?
+            findings << ValidationFinding.new(
+              code: :explicit_dependencies_required, subjects: [name],
+              message: "compute :#{name} requires explicit depends_on: for optional or variadic parameters: #{ambiguous.join(", ")}",
+              metadata: { ambiguous: ambiguous.freeze }
+            )
+          end
+          signature.required - injected
+        end
+
         def resolve_bindings(node, inputs, typed:, kind: :compose)
           return [inputs, {}] unless inputs.any? { |_target, source| source.is_a?(PortReference) }
 

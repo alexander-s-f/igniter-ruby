@@ -63,6 +63,8 @@ module Igniter
               next builder.compose(name, contract: selection.contract, inputs: attributes, output: selection.name, typed: true)
             end
 
+            raise ArgumentError, "compute :#{name} accepts either call: or a block" if block && attributes.key?(:call)
+
             normalized_attributes = attributes.dup
             normalized_attributes[:callable] = normalized_attributes.delete(:call) if normalized_attributes.key?(:call)
             if normalized_attributes.key?(:using)
@@ -78,10 +80,10 @@ module Igniter
             normalized_attributes[:callable] = block if block
             if normalized_attributes.key?(:returns)
               normalized_attributes[:port_type] = normalized_attributes.delete(:returns)
-              if block && !normalized_attributes.key?(:depends_on)
-                keys = block.parameters.filter_map { |kind, key| key if kind == :keyreq }
-                keys.delete(:evidence) if normalized_attributes.key?(:rejects)
-                normalized_attributes[:depends_on] = keys
+              if !attributes.key?(:depends_on) && (block || attributes.key?(:call))
+                normalized_attributes[:depends_on] = builder.infer_dependencies(
+                  name, normalized_attributes[:callable], evidence: attributes.key?(:rejects)
+                )
               end
             end
             builder.add_operation(kind: :compute, name: name, **normalized_attributes)

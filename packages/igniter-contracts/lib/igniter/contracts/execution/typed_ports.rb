@@ -87,17 +87,13 @@ module Igniter
           callable = node.attributes[:callable]
           return unless callable.respond_to?(:call)
 
-          signature = callable.is_a?(Proc) || callable.is_a?(Method) ? callable : callable.method(:call)
-          params = signature.parameters
           keys = Array(node.attributes[:depends_on]).dup
           keys << :evidence if node.attribute?(:rejects)
-          required = params.filter_map { |kind, key| key if kind == :keyreq }
-          accepted = params.filter_map { |kind, key| key if %i[keyreq key].include?(kind) }
-          extra = keys - accepted
-          positional = params.assoc(:req) || params.assoc(:opt)
-          return if (required - keys).empty? && (extra.empty? || params.assoc(:keyrest)) && !positional
+          errors = CallableSignature.new(callable).mismatches(keys)
+          return if errors.empty?
 
-          issue(:port_argument_mismatch, node, "dependencies must match callable keywords")
+          details = errors.map { |kind, names| "#{kind}: #{names.join(", ")}" }.join("; ")
+          issue(:port_argument_mismatch, node, "dependencies must match callable keywords (#{details})", **errors)
         end
 
         def check_bindings(node)

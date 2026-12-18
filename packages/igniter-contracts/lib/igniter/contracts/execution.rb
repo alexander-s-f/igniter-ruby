@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "execution/baseline_normalizers"
+require_relative "execution/callable_signature"
 require_relative "execution/typed_ports"
 require_relative "execution/baseline_validators"
 require_relative "execution/baseline_runtime"
