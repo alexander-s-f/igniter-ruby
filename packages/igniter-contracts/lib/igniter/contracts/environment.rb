@@ -21,22 +21,23 @@ module Igniter
         Contracts.compilation_report(profile: profile, &block)
       end
 
-      def execute(compiled_graph, inputs:)
-        Contracts.execute(compiled_graph, inputs: inputs, profile: profile)
+      def execute(compiled_graph, inputs:, observer: nil)
+        Contracts.execute(compiled_graph, inputs: inputs, profile: profile, observer: observer)
       end
 
-      def execute_with(executor_name, compiled_graph, inputs:, runtime: Execution::Runtime)
+      def execute_with(executor_name, compiled_graph, inputs:, runtime: Execution::Runtime, observer: nil)
         Contracts.execute_with(
           executor_name,
           compiled_graph,
           inputs: inputs,
           profile: profile,
-          runtime: runtime
+          runtime: runtime,
+          observer: observer
         )
       end
 
-      def run(inputs:, &block)
-        execute(compile(&block), inputs: inputs)
+      def run(inputs:, observer: nil, &block)
+        execute(compile(&block), inputs: inputs, observer: observer)
       end
 
       def diagnose(result)

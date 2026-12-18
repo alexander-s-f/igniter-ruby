@@ -18,11 +18,12 @@ module Igniter
         module LocalInvoker
           module_function
 
-          def call(invocation:)
+          def call(invocation:, observer: nil)
             Igniter::Contracts.execute(
               invocation.compiled_graph,
               inputs: invocation.inputs,
-              profile: invocation.profile
+              profile: invocation.profile,
+              observer: observer
             )
           end
         end
@@ -182,7 +183,7 @@ module Igniter
             )]
           end
 
-          def handle_compose(operation:, state:, profile:, inputs:, **)
+          def handle_compose(operation:, state:, profile:, inputs:, observer: nil, **)
             nested_inputs = operation.attribute?(:port_type) ? inputs : resolve_inputs(operation, state: state)
             invocation = Invocation.new(
               operation: operation,
@@ -190,8 +191,12 @@ module Igniter
               inputs: nested_inputs,
               profile: profile
             )
-            invoker = operation.attributes[:invoker] || LocalInvoker
-            result = invoker.call(invocation: invocation)
+            invoker = operation.attributes[:invoker]
+            result = if invoker
+                       invoker.call(invocation: invocation)
+                     else
+                       LocalInvoker.call(invocation: invocation, observer: observer)
+                     end
             unless result.is_a?(Igniter::Contracts::ExecutionResult)
               raise Igniter::Contracts::Error,
                     "compose invoker for #{operation.name} must return an ExecutionResult"

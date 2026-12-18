@@ -564,6 +564,42 @@ recorded explanation return nil; a failed invocation still raises.
   A runtime handler decorator must forward the block to preserve this evidence.
   No child explanation is inferred from a static plan.
 
+## Observe an inline run
+
+Use `observer:` for live progress, including failed runs. Use `run.explain`
+for the business decisions and skipped steps of a completed run. Neither
+requires replaying a handler or changing the compiled graph.
+
+```ruby
+require "igniter-contracts"
+
+events = []
+run = Igniter::Contracts.with.run(inputs: { fee: 5 }, observer: events.method(:<<)) do
+  input :fee, Integer
+  compute(:price, returns: Integer) { |fee:| fee * 2 }
+  output :price, Integer
+end
+
+run.output(:price) # => 10
+events[3] # => { node: :price, kind: :compute, path: [:price], status: :completed }
+```
+
+- Each executed operation (including input and output) emits `:started`, then
+  `:completed` **after** admission and storage, or `:failed` with
+  `failure: :admission` or `:execution`. The original error still raises.
+  Invalid typed inputs fail before the first event. Skipped nodes emit nothing.
+- A completed `finish` adds `decision: :pass` or `:return`. Local ComposePack
+  children extend the path, e.g. `[:pricing, :price]`. Custom invokers are
+  opaque. Use both kind and path: a compute and its output can share a name.
+- The callable receives a frozen hash with a frozen path, no values or
+  exception text. Delivery is synchronous; listener `StandardError`s are
+  ignored. Do not rely on a listener to authorize or persist business work.
+
+Pass the listener per invocation, including on `MyContract.execute`, `.call`
+or `instance.update_inputs`. It is not retained for later updates. Supply a
+business input named `observer` in the positional hash, e.g.
+`MyContract.execute({ observer: value }, observer: listener)`.
+
 ## Decision evidence
 
 Declare a closed vocabulary on the compute that owns a filter. The block

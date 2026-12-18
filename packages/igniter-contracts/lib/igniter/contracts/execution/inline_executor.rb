@@ -7,11 +7,9 @@ module Igniter
         module_function
 
         def call(invocation:)
-          invocation.runtime.execute(
-            invocation.compiled_graph,
-            inputs: invocation.inputs,
-            profile: invocation.profile
-          )
+          options = { inputs: invocation.inputs, profile: invocation.profile }
+          options[:observer] = invocation.observer unless invocation.observer.nil?
+          invocation.runtime.execute(invocation.compiled_graph, **options)
         end
       end
     end

@@ -70,12 +70,12 @@ module Igniter
         compile(profile: profile).describe.merge(contract: name).freeze
       end
 
-      def call(inputs = nil, profile: self.profile, **keyword_inputs)
-        new(inputs, profile: profile, **keyword_inputs)
+      def call(inputs = nil, profile: self.profile, observer: nil, **keyword_inputs)
+        new(inputs, profile: profile, observer: observer, **keyword_inputs)
       end
 
-      def execute(inputs = nil, profile: self.profile, **keyword_inputs)
-        contract = new(inputs, profile: profile, **keyword_inputs)
+      def execute(inputs = nil, profile: self.profile, observer: nil, **keyword_inputs)
+        contract = new(inputs, profile: profile, observer: observer, **keyword_inputs)
         contract.execution_result
       end
 
@@ -88,9 +88,9 @@ module Igniter
 
     attr_reader :inputs, :profile, :execution_result
 
-    def initialize(inputs = nil, profile: self.class.profile, **keyword_inputs)
+    def initialize(inputs = nil, profile: self.class.profile, observer: nil, **keyword_inputs)
       @profile = profile
-      run!(normalize_inputs(inputs, keyword_inputs))
+      run!(normalize_inputs(inputs, keyword_inputs), observer: observer)
     end
 
     def result
@@ -117,8 +117,8 @@ module Igniter
       !success?
     end
 
-    def update_inputs(inputs = nil, **keyword_inputs)
-      run!(@inputs.merge(normalize_inputs(inputs, keyword_inputs)))
+    def update_inputs(inputs = nil, observer: nil, **keyword_inputs)
+      run!(@inputs.merge(normalize_inputs(inputs, keyword_inputs)), observer: observer)
       self
     end
 
@@ -133,9 +133,9 @@ module Igniter
 
     private
 
-    def run!(candidate)
+    def run!(candidate, observer:)
       graph = self.class.compile(profile: profile)
-      run = Contracts.execute(graph, inputs: candidate, profile: profile)
+      run = Contracts.execute(graph, inputs: candidate, profile: profile, observer: observer)
       @inputs = graph.typed? ? candidate.keys.to_h { |key| [key, run.state.fetch(key)] }.freeze : candidate
       @execution_result = run
     end

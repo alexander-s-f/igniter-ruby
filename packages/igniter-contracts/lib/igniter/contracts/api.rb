@@ -35,18 +35,21 @@ module Igniter
         Execution::Compiler.compilation_report(profile: profile, &block)
       end
 
-      def execute(compiled_graph, inputs:, profile: default_profile)
-        execute_with(:inline, compiled_graph, inputs: inputs, profile: profile)
+      def execute(compiled_graph, inputs:, profile: default_profile, observer: nil)
+        execute_with(:inline, compiled_graph, inputs: inputs, profile: profile, observer: observer)
       end
 
-      def execute_with(executor_name, compiled_graph, inputs:, profile: default_profile, runtime: Execution::Runtime)
+      def execute_with(executor_name, compiled_graph, inputs:, profile: default_profile, runtime: Execution::Runtime, observer: nil)
         executor = profile.executor(executor_name) { raise UnknownExecutorError, "unknown executor #{executor_name}" }
+        raise ArgumentError, "observer: requires the inline executor" if !observer.nil? && executor_name.to_sym != :inline
+
         hook_spec = Assembly::HookSpecs.fetch(:executors)
         invocation = Execution::ExecutionRequest.new(
           compiled_graph: compiled_graph,
           inputs: inputs,
           profile: profile,
-          runtime: runtime
+          runtime: runtime,
+          observer: observer
         )
         result = executor.call(invocation: invocation)
         hook_spec.validate_result!(executor_name, result)
