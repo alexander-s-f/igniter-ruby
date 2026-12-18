@@ -1,9 +1,8 @@
 # Reactive Finish & Execution Segments
 
-This is a specification for the Ruby contracts package. **Slice 1: output-scoped
-finish** is the declaration surface. **Target: planned execution** describes
-the compiler and runtime that will consume it. A block alone does not make
-today's eager producers lazy.
+This is a specification for the Ruby contracts package. Output-scoped finish
+and compilation of demand segments are implemented. The current runtime
+still walks declarations; it does not execute the segments.
 
 ## Slice 1 — one owner for a typed result
 
@@ -43,7 +42,28 @@ Producers still run in declaration order. Keep interleaved flat exits when
 a later computation depends on narrowing or must not run on an earlier miss.
 Moving such exits into an output block is **not** a mechanical migration.
 
-## Target — planned execution (not part of slice 1)
+## Slice 2 — compiled segments
+
+Read `graph.execution_plan` on a compiled graph, or
+`graph.describe[:execution_plan]` for a frozen, names-only view. The plan
+references the output operation and ordered segments. Each segment references
+its original finish operation, plus `prepare` and `materialize` operation
+arrays. The two lists are incremental work, **not** all input names.
+Route metadata still describes direct bindings and conditions. The combined
+`depends_on` list remains available to validators and existing consumers.
+
+Both flat and scoped typed finishes feed the same compiler after validation.
+It computes each dependency closure in the current validated producer order.
+An input is already admitted. A projection needs its root producer. A local
+child is one step with its own graph, not an inline expansion. No guard or
+producer runs during planning.
+
+There is no segment plan for direct outputs, raw exits, explicit effects,
+custom invokers or unknown operation kinds, including those inside children.
+Absence means `graph.execution_plan` is `nil` and the description omits the
+key. A Ruby callable remains opaque; a plan is not proof of purity.
+
+## Target — planned runtime
 
 For a pure, acyclic graph with one variant result, compile one immutable
 segment per finish. Keep the operations and their identities in the graph.
@@ -65,6 +85,9 @@ effects. No arbitrary jumps, event loop or dynamic graph discovery is required.
 
 Assume the existing booking graph plus a proposed `mode` input and a
 `quote_ready(prices)` case. This is a design example, not a lab API.
+The [composition spec](../../igniter-extensions/spec/igniter/extensions/contracts/typed_outcomes_spec.rb)
+tests this segment layout with interleaved exits. Grouping these particular
+exits requires path-sensitive typing, which is still pending.
 
 ```ruby
 output :result, SearchResult do

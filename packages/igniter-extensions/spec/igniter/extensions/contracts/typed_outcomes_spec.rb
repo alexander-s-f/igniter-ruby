@@ -97,6 +97,72 @@ module BookingOutcomes
       expect(calls).to be_empty
     end
 
+    it "plans one pricing node for two exclusive answers without making availability depend on it" do
+      answer = Class.new(Igniter::Variant) do
+        cases_from CoverageResult, only: :not_covered
+        case_of :quote_ready, "Just the quote.", prices: Integer
+        case_of :no_availability, "No visits."
+        case_of :offers_ready, "Visits with quotes.", offers: Slots
+      end
+      pricing = Class.new(Igniter::Contract) do
+        define do
+          input :providers, Providers
+          compute(:fee, returns: Integer) { |providers:| providers.size * 100 }
+          output :fee, Integer
+        end
+      end
+      graph = env.compile do
+        input :mode, Symbol
+        input :zip, String
+        input :services, Igniter::List[Symbol]
+        criteria = compute(:criteria, returns: Igniter::List[Symbol]) { |services:| services.uniq }
+        coverage = compute(:coverage, Coverage, zip: :zip, services: criteria)
+        finish :not_covered, coverage.in.not_covered
+
+        compute(:prices, pricing, providers: coverage.providers)
+        finish(:quote_ready, inputs: [:prices]) { |mode:| mode == :quote }
+        compute(:availability, Availability, providers: coverage.providers)
+        finish(:no_slots, outcome: :no_availability) { |availability:| availability.empty? }
+        compute(:offers, returns: Slots) { |availability:, prices:| availability.map { |hour| hour * prices } }
+        finish :offers_ready, inputs: [:offers]
+        output :result, answer
+      end
+
+      expected = [
+        { finish: :not_covered, prepare: %i[criteria coverage], materialize: [] },
+        { finish: :quote_ready, prepare: [], materialize: [:prices] },
+        { finish: :no_slots, prepare: [:availability], materialize: [] },
+        { finish: :offers_ready, prepare: [], materialize: %i[prices offers] }
+      ]
+      expect(graph.describe.dig(:execution_plan, :segments)).to eq(expected)
+      _, quote, _, full = graph.execution_plan.segments
+      expect(quote.materialize.first).to equal(full.materialize.first)
+      expect(quote.materialize.first.kind).to eq(:compose)
+
+      # The new plan is not the execution report. Today's runtime is still eager.
+      report = env.execution_report(graph, inputs: { zip: "10002", services: [:washer], mode: :full })
+      expect(report.explain[:finished_by]).to eq(:no_slots)
+      expect(report.trace).to include(include(path: [:prices], status: :completed))
+    end
+
+    it "does not publish a partial plan when a child contains an effect" do
+      kernel = Igniter::Contracts.build_kernel(Igniter::Extensions::Contracts::ComposePack, Igniter::Contracts::FlowControlPack)
+      kernel.effects.register(:notify, ->(invocation:) { raise "unexpected effect: #{invocation}" })
+      graph = Igniter::Contracts.compile(profile: kernel.finalize) do
+        input :n, Integer
+        compose :child, inputs: [:n] do
+          input :n, Integer
+          effect(:send, using: :notify) { {} }
+          output :n, Integer
+        end
+        output :answer, Class.new(Igniter::Variant) { case_of :ok, "Done." } do
+          finish :ok
+        end
+      end
+      expect(graph.execution_plan).to be_nil
+      expect(graph.describe).not_to have_key(:execution_plan)
+    end
+
     it "forwards shared misses as new public cases and never reads providers on those paths" do
       [["99999", [], :outside_service_area], ["10001", [], :select_services],
        ["10001", %i[washer oven], :no_common_provider]].each do |zip, services, tag|

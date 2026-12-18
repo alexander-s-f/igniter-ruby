@@ -437,8 +437,21 @@ An `outcome` description block is a separate form, not a routing table.
 Why is the parent above still flat? Scoped finishes run at the output's
 position. They do not defer upstream computations. The parent must exclude
 coverage misses **before** reading `coverage.providers` to call Availability.
-See [Reactive Finish & Execution Segments](docs/reactive-finish.md) for
-the current boundary and planned execution semantics.
+
+Inspect demand **before** a run via the compiled graph. `prepare` lists the
+producers needed to check the exit; `materialize` lists additional producers
+needed only for its answer. Inputs and already prepared work are omitted.
+
+```ruby
+plan.execution_plan.segments.map { |segment| segment.finish.name }
+# => [:not_covered, :no_slots, :offers_ready]
+plan.describe[:execution_plan][:segments][1]
+# => { finish: :no_slots, prepare: [:availability], materialize: [] }
+```
+
+This is a static plan, not the actual run recorded by `ExecutionReport#plan`.
+There is no segment plan for direct outputs, raw exits or graphs containing
+effects. See [Reactive Finish & Execution Segments](docs/reactive-finish.md).
 
 - **Forward:** `.is.tag` selects one case, `.in.group` a named set, and
   `.in(:a, :b)` two or more distinct tags. A match returns the original

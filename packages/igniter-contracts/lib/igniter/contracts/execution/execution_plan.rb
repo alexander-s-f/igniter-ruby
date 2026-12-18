@@ -1,0 +1,95 @@
+# frozen_string_literal: true
+
+module Igniter
+  module Contracts
+    module Execution
+      # A preview of demand, not the runtime's record of what actually ran.
+      class ExecutionPlan
+        Segment = Struct.new(:finish, :prepare, :materialize) do
+          def to_h
+            { finish: finish.name, prepare: prepare.map(&:name).freeze, materialize: materialize.map(&:name).freeze }.freeze
+          end
+        end
+
+        attr_reader :output, :segments
+
+        def self.compile(output, operations)
+          return unless supported?(operations)
+
+          new(output, operations)
+        end
+
+        # A composed graph is one producer. Never hide effects or unfamiliar
+        # operations behind a typed child, even if its result looks unused.
+        def self.supported?(operations, seen = {}.compare_by_identity)
+          return true if seen.key?(operations)
+
+          seen[operations] = true
+          operations.all? do |op|
+            case op.kind
+            when :input, :compute, :const, :output then true
+            when :finish then op.attribute?(:route)
+            when :compose then !op.attributes[:invoker] && supported?(op.attribute(:compiled_graph).operations, seen)
+            else false
+            end
+          end
+        end
+        private_class_method :supported?
+
+        def initialize(output, operations)
+          @output = output
+          demand = Demand.new(operations)
+          @segments = operations.filter_map do |finish|
+            next unless finish.kind == :finish
+
+            check, payload = OutcomePlan.roots(finish, finish.attribute(:route))
+            prepare = demand.steps(check)
+            # Only checks lie on the continuing path. Payload work belongs
+            # exclusively to the returning branch and must not leak to a miss.
+            demand.remember(prepare)
+            Segment.new(finish, prepare, demand.steps(payload)).freeze
+          end.freeze
+          freeze
+        end
+        private_class_method :new
+
+        def to_h
+          { output: output.name, segments: segments.map(&:to_h).freeze }.freeze
+        end
+
+        class Demand
+          def initialize(operations)
+            @operations = operations
+            @available = {}
+            @positions = {}
+            operations.each_with_index do |op, index|
+              @available[op.name] = true if op.kind == :input
+              @positions[op.name] = index unless op.output?
+            end
+          end
+
+          def remember(steps)
+            steps.each { |op| @available[op.name] = true }
+          end
+
+          # Typed validation already requires producers before consumers.
+          # Walk only the required subgraph, using that stable topological order.
+          def steps(roots)
+            pending = roots.dup
+            needed = {}
+            until pending.empty?
+              name = pending.pop
+              next if @available.key?(name) || needed.key?(name)
+
+              index = @positions.fetch(name)
+              needed[name] = index
+              pending.concat(@operations[index].attributes.fetch(:depends_on, []))
+            end
+            needed.values.sort.map { |index| @operations[index] }.freeze
+          end
+        end
+        private_constant :Demand
+      end
+    end
+  end
+end

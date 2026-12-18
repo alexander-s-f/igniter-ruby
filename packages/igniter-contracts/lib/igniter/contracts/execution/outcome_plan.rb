@@ -30,6 +30,13 @@ module Igniter
           type.is_a?(Class) && type < Igniter::Variant
         end
 
+        # Bindings keep producer names even when the public route shows field paths.
+        def self.roots(node, route)
+          check = route.key?(:from) ? [route.fetch(:from)] : route.fetch(:guard, [])
+          payload = node.attributes.fetch(:inputs, {}).values.grep(Symbol)
+          [check, payload]
+        end
+
         def initialize(output, findings)
           @output = output
           @cases = output.attribute(:port_type).variants
@@ -76,8 +83,8 @@ module Igniter
 
           route = node.attribute?(:from) ? forward(node) : fixed(node)
           @routes[node.name] = route.freeze
-          roots = route.key?(:from) ? [route[:from]] : route.fetch(:guard, []) + node.attributes.fetch(:inputs, {}).values.grep(Symbol)
-          node.with_attributes(node.attributes.merge(route: route, depends_on: roots.uniq.freeze))
+          check, payload = self.class.roots(node, route)
+          node.with_attributes(node.attributes.merge(route: route, depends_on: (check | payload).freeze))
         end
 
         def forward(node)

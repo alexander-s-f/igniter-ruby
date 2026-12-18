@@ -4,7 +4,7 @@ module Igniter
   module Contracts
     module Execution
       CompiledGraph = Struct.new(:operations, :profile_fingerprint, :semantics, keyword_init: true) do
-        attr_reader :routes
+        attr_reader :routes, :execution_plan
 
         def initialize(operations:, profile_fingerprint:, semantics: nil)
           frozen_operations = operations.freeze
@@ -12,6 +12,7 @@ module Igniter
           output = operations.find { |op| op.output? && op.attribute?(:routed_outcomes) }
           if output
             @routes = output.attribute(:routes)
+            @execution_plan = ExecutionPlan.compile(output, frozen_operations)
             outcomes = { output.name => output.attribute(:routed_outcomes) }.freeze
             semantics = (semantics || Semantics.new.snapshot).merge(outcomes: outcomes).freeze
           end
@@ -46,6 +47,7 @@ module Igniter
           )
           description.merge!(TypedPorts.describe(operations, catalog)) if typed?
           description[:routes] = routes if routes
+          description[:execution_plan] = execution_plan.to_h if execution_plan
           description
         end
         protected :describe_graph
