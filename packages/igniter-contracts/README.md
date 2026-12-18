@@ -453,9 +453,14 @@ plan.describe[:execution_plan][:segments][1]
 # => { finish: :no_slots, prepare: [:availability], materialize: [] }
 ```
 
-This is a static plan, not the actual run recorded by `ExecutionReport#plan`.
-There is no segment plan for direct outputs, raw exits or graphs containing
-effects. See [Reactive Finish & Execution Segments](docs/reactive-finish.md).
+The inline runtime executes these segments in finish order. It checks each
+guard once, reuses prepared values across misses and runs `materialize`
+only for the winning answer. A failed payload fails the run, not the guard.
+An unused compute may never run. Declare effects explicitly; direct outputs,
+raw exits and graphs with effects keep linear execution.
+
+The compiled plan describes possible work. `ExecutionReport#plan` records
+what actually ran. See [Reactive Finish & Execution Segments](docs/reactive-finish.md).
 
 - **Forward:** `.is.tag` selects one case, `.in.group` a named set, and
   `.in(:a, :b)` two or more distinct tags. A match returns the original
@@ -695,6 +700,9 @@ events[3] # => { node: :price, kind: :compute, path: [:price], status: :complete
 - A completed `finish` adds `decision: :pass` or `:return`. Local ComposePack
   children extend the path, e.g. `[:pricing, :price]`. Custom invokers are
   opaque. Use both kind and path: a compute and its output can share a name.
+- A planned finish starts before the match. Its selected payload runs between
+  that start and completion, retaining each producer's own path. A failing
+  producer and the enclosing finish both emit `:failed`, never `:return`.
 - The callable receives a frozen hash with a frozen path, no values or
   exception text. Delivery is synchronous; listener `StandardError`s are
   ignored. Do not rely on a listener to authorize or persist business work.
@@ -733,10 +741,11 @@ For a compiled graph, use `env.execution_report(graph, inputs: ...)`. A
 normal return (including a negative business outcome) is `:completed`.
 Execution `StandardError`s become `:failed`; contract compilation still raises.
 
-- `plan` lists operations in declaration order with their actual status.
+- `plan` lists operations in compiled graph order with their actual status.
   Match to `trace` by path **and** kind. A taken exit marks bypassed nodes
-  `:skipped` and its output declarations `:via_finish`. Unreached work after
-  failure is `:not_run`. Custom invoker internals are `:unobserved`.
+  `:skipped` even when declared before it and its output declarations
+  `:via_finish`. Unreached work after failure is `:not_run`. Custom invoker
+  internals are `:unobserved`.
 - `trace` is the ordered observer stream. `explain` is the same explanation
   as on a successful run, or the completed prefix plus a failed step in
   each interrupted scope. It is nil if input admission prevented execution.

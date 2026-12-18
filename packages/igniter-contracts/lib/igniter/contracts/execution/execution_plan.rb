@@ -3,7 +3,7 @@
 module Igniter
   module Contracts
     module Execution
-      # A preview of demand, not the runtime's record of what actually ran.
+      # Immutable schedule shared by invocations, not a record of a particular run.
       class ExecutionPlan
         Segment = Struct.new(:finish, :prepare, :materialize) do
           def to_h
@@ -11,7 +11,7 @@ module Igniter
           end
         end
 
-        attr_reader :output, :segments
+        attr_reader :inputs, :output, :segments
 
         def self.compile(output, operations)
           return unless supported?(operations)
@@ -37,6 +37,7 @@ module Igniter
         private_class_method :supported?
 
         def initialize(output, operations)
+          @inputs = operations.select { |op| op.kind == :input }.freeze
           @output = output
           demand = Demand.new(operations)
           @segments = operations.filter_map do |finish|

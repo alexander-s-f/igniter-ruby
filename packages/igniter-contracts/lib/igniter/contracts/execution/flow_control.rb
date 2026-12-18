@@ -56,12 +56,12 @@ module Igniter
         end
 
         def complete(graph, operation, decision, outputs, ports: nil, state: nil)
-          declarations = graph.operations.select(&:output?).uniq(&:name)
           if operation.attribute?(:route)
-            port = declarations.fetch(0)
+            port = graph.execution_plan&.output || graph.operations.find(&:output?)
             return outputs.write(port.name, ports.outcome(port, operation, decision, state))
           end
 
+          declarations = graph.operations.select(&:output?).uniq(&:name)
           names = declarations.map(&:name)
           valid = decision.is_a?(Hash) && decision.size == names.size && names.all? { |name| decision.key?(name) }
           raise Error, "finish :#{operation.name} must return nil or exactly these outputs: #{names.join(", ")}" unless valid
@@ -73,15 +73,17 @@ module Igniter
           end
         end
 
-        def skipped(graph, finished_by)
+        def skipped(graph, finished_by, steps)
           return [] unless finished_by
 
-          index = graph.operations.index { |op| op.kind == :finish && op.name == finished_by }
-          graph.operations.drop(index + 1).reject(&:output?).map(&:name)
+          # A bypassed producer may be declared before the winning exit.
+          names = graph.operations.filter_map { |op| op.name unless op.output? || op.kind == :input }
+          names - steps.map { |step| step[:node] }
         end
 
         def augment(report:, result:, **)
-          report.add_section(:flow, { finished_by: result.finished_by, skipped: skipped(result.compiled_graph, result.finished_by) })
+          skipped = result.finished_by ? result.explain.fetch(:skipped) : []
+          report.add_section(:flow, { finished_by: result.finished_by, skipped: skipped })
         end
       end
     end

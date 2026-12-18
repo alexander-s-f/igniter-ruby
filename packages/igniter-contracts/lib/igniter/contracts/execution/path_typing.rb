@@ -49,9 +49,9 @@ module Igniter
                                 metadata: error.metadata.merge(finish: demand.finish, phase: demand.phase))
         end
 
-        # The linear runtime must not read a field before the proof either.
-        # Retain unused declarations at their original stage, including their
-        # dependencies. Within each stage preserve the validated producer order.
+        # Linearize first demands for validation, not for execution.
+        # Check even unused declarations and their dependencies at the
+        # original stage. Preserve producer order within each stage.
         def schedule(operations)
           stages = {}
           index = 0
@@ -68,7 +68,7 @@ module Igniter
               next unless stages.fetch(source) > stages.fetch(op.name)
 
               stages[source] = stages.fetch(op.name)
-              @demands.delete(source) # An unused eager consumer needs this value even earlier.
+              @demands.delete(source) # An earlier unused binding also needs a proof.
             end
           end
           groups = producers.group_by { |op| stages.fetch(op.name) }

@@ -69,6 +69,10 @@ module Igniter
 
           def failed(node, error)
             super
+            # A payload failure also fails the enclosing finish in this
+            # scope. Preserve the first interruption and its child evidence.
+            return if @partial
+
             @partial = yield @child&.partial
           end
         end
@@ -79,10 +83,12 @@ module Igniter
         class Plan
           def initialize(events)
             @terminals = {}
+            @returned = {}
             events.each do |event|
               next if event[:status] == :started
 
               @terminals[[event[:path], event[:kind]]] = event
+              @returned[event[:path][0...-1]] = true if event[:decision] == :return
             end
             @rows = []
           end
@@ -95,14 +101,13 @@ module Igniter
           private
 
           def visit(graph, prefix, missing)
-            returned = false
+            returned = @returned.key?(prefix)
             graph.operations.each do |node|
               path = (prefix + [node.name]).freeze
               event = @terminals[[path, node.kind]]
               status = event ? event[:status] : missing
-              status = node.output? ? :via_finish : :skipped if returned
+              status = node.output? ? :via_finish : :skipped if returned && !event
               @rows << row(node, path, status, event)
-              returned = true if event && event[:decision] == :return
 
               next unless node.kind == :compose
 

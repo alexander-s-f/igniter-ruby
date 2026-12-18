@@ -60,7 +60,7 @@ module Igniter
           explanation = {
             purpose: @semantics[:purpose], outcomes: outcomes.freeze,
             finished_by: finished_by, steps: @steps.freeze,
-            skipped: FlowControl.skipped(@graph, finished_by).freeze
+            skipped: FlowControl.skipped(@graph, finished_by, @steps).freeze
           }
           explanation[:ports] = ports if ports
           explanation.freeze

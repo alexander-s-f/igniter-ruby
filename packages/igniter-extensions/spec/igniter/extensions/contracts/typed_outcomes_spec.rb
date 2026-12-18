@@ -115,7 +115,8 @@ module BookingOutcomes
       expect(calls).to be_empty
     end
 
-    it "plans one pricing node for two exclusive answers without making availability depend on it" do
+    it "prices only quotes and successful bookings, once, independently of availability" do
+      log = calls
       answer = Class.new(Igniter::Variant) do
         cases_from CoverageResult, only: :not_covered
         case_of :quote_ready, "Just the quote.", prices: Integer
@@ -125,7 +126,10 @@ module BookingOutcomes
       pricing = Class.new(Igniter::Contract) do
         define do
           input :providers, Providers
-          compute(:fee, returns: Integer) { |providers:| providers.size * 100 }
+          compute :fee, returns: Integer do |providers:|
+            log << :pricing
+            providers.size * 100
+          end
           output :fee, Integer
         end
       end
@@ -162,18 +166,30 @@ module BookingOutcomes
       miss = env.execute(graph, inputs: { zip: "99999", services: [], mode: :quote })
       expect(miss.output(:result).tag).to eq(:outside_service_area)
       expect(miss.state.keys & %i[availability prices offers]).to be_empty
+      expect(calls).to be_empty
+
+      report = env.execution_report(graph, inputs: { zip: "10002", services: [:washer], mode: :full })
+      expect(report.explain[:finished_by]).to eq(:no_slots)
+      expect(report.explain[:skipped]).to contain_exactly(:prices, :offers, :offers_ready)
+      expect(report.explain.dig(:ports, :nodes)).not_to have_key(:prices)
+      expect(report.trace.map { |event| event[:path].first } & %i[prices offers]).to be_empty
+      pricing_rows = report.plan.select { |row| row[:path].first == :prices }
+      expect(pricing_rows.map { |row| row[:status] }).to eq([:skipped] * 4)
+      expect(report.plan.last[:status]).to eq(:via_finish)
+      expect(calls).to be_empty
+
       quoted = env.execute(graph, inputs: { zip: "10002", services: [:washer], mode: :quote })
       expect(quoted.output(:result).prices).to eq(100)
       expect(quoted.state.key?(:availability)).to be(false)
+      expect(quoted.explain[:steps].map { |step| step[:node] }).to eq(%i[criteria coverage not_covered prices quote_ready])
+      expect(calls).to eq([:pricing])
+
       success = env.execute(graph, inputs: { zip: "10001", services: [:washer], mode: :full })
       expect(success.output(:result).offers).to eq([1000, 1200])
-      expect(success.explain[:steps].count { |step| step[:node] == :prices }).to eq(1)
-
-      # The new plan is not the execution report. Today's runtime is still eager.
-      report = env.execution_report(graph, inputs: { zip: "10002", services: [:washer], mode: :full })
-      expect(report.explain[:finished_by]).to eq(:no_slots)
-      expect(report.trace).to include(include(path: [:prices], status: :completed))
-      expect(report.trace).not_to include(include(path: [:offers], status: :completed))
+      expect(success.explain[:steps].map { |step| step[:node] }).to eq(
+        %i[criteria coverage not_covered quote_ready availability no_slots prices offers offers_ready]
+      )
+      expect(calls).to eq(%i[pricing pricing])
     end
 
     it "rejects checking availability before coverage and identifies the transitive demand" do
@@ -217,14 +233,16 @@ module BookingOutcomes
       end
     end
 
-    it "does not publish a partial plan when a child contains an effect" do
+    it "keeps the linear schedule when an otherwise unused child contains an effect" do
+      log = calls
       kernel = Igniter::Contracts.build_kernel(Igniter::Extensions::Contracts::ComposePack, Igniter::Contracts::FlowControlPack)
-      kernel.effects.register(:notify, ->(invocation:) { raise "unexpected effect: #{invocation}" })
-      graph = Igniter::Contracts.compile(profile: kernel.finalize) do
+      kernel.effects.register(:notify, ->(invocation:) { log << invocation.payload })
+      profile = kernel.finalize
+      graph = Igniter::Contracts.compile(profile: profile) do
         input :n, Integer
         compose :child, inputs: [:n] do
           input :n, Integer
-          effect(:send, using: :notify) { {} }
+          effect(:send, using: :notify, depends_on: :n) { |n:| n }
           output :n, Integer
         end
         output :answer, Class.new(Igniter::Variant) { case_of :ok, "Done." } do
@@ -233,6 +251,10 @@ module BookingOutcomes
       end
       expect(graph.execution_plan).to be_nil
       expect(graph.describe).not_to have_key(:execution_plan)
+      expect(calls).to be_empty
+      result = Igniter::Contracts.execute(graph, profile: profile, inputs: { n: 12 })
+      expect(result.explain[:steps].map { |step| step[:node] }).to eq(%i[child ok])
+      expect(calls).to eq([12])
     end
 
     it "forwards shared misses as new public cases and never reads providers on those paths" do

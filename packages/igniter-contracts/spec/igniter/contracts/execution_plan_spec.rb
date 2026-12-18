@@ -83,6 +83,88 @@ module PlannedFinishes
       expect { graph.describe[:execution_plan][:segments].first[:prepare].clear }.to raise_error(FrozenError)
     end
 
+    it "shares preparation across misses and runs only the winning payload, including earlier declarations" do
+      calls = []
+      graph = env.compile do
+        input :n, Integer
+        compute(:never, returns: Integer) { raise "unused" }
+        compute :base, returns: Integer do |n:|
+          calls << :base
+          n + 1
+        end
+        compute :quote, returns: Integer do |base:|
+          calls << :quote
+          base * 10
+        end
+        compute :total, returns: Integer do |base:|
+          calls << :total
+          base * 20
+        end
+        output :answer, Answer do
+          finish :early, inputs: { value: :quote } do |base:|
+            calls << :guard
+            base < 2
+          end
+          finish :normal, inputs: { value: :total }
+        end
+      end
+      run = env.execute(graph, inputs: { n: 1 })
+      expect(run.output(:answer).value).to eq(40)
+      expect(calls).to eq(%i[base guard total])
+      expect(run.state.keys).to eq(%i[n base total])
+      expect(run.explain[:skipped]).to eq(%i[never quote])
+      diagnostics = Igniter::Contracts::Diagnostics.build_report(result: run, profile: env.profile)
+      expect(diagnostics.section(:flow)).to eq(finished_by: :normal, skipped: %i[never quote])
+
+      calls.clear
+      report = env.execution_report(graph, inputs: { n: 0 })
+      expect(calls).to eq(%i[base guard quote])
+      expect(report.plan.map { |row| row[:status] }).to eq(%i[completed skipped completed completed skipped completed skipped via_finish])
+      expect(report.trace.last(4).map { |event| event.values_at(:node, :status) }).to eq(
+        [%i[early started], %i[quote started], %i[quote completed], %i[early completed]]
+      )
+      expect(report.trace.last[:decision]).to eq(:return)
+    end
+
+    it "neither materializes nor falls back when a guard raises or is not boolean" do
+      [-> { raise KeyError }, -> { :maybe }].each do |guard|
+        graph = env.compile do
+          compute(:quote, returns: Integer) { raise "early payload" }
+          compute(:total, returns: Integer) { raise "fallback" }
+          output :answer, Answer do
+            finish(:early, inputs: { value: :quote }) { guard.call }
+            finish :normal, inputs: { value: :total }
+          end
+        end
+        report = env.execution_report(graph, inputs: {})
+        expect(report.failure).to include(path: [:early], kind: :finish)
+        expect(report.trace.map { |event| event[:node] }).to eq(%i[early early])
+        expect(report.explain[:skipped]).to be_empty
+      end
+    end
+
+    it "preserves a materialization failure without publishing a decision or trying the next exit" do
+      error = KeyError.new("failed price")
+      graph = env.compile do
+        compute(:quote, returns: Integer) { raise error }
+        compute(:total, returns: Integer) { raise "fallback" }
+        output :answer, Answer do
+          finish(:early, inputs: { value: :quote }) { true }
+          finish :normal, inputs: { value: :total }
+        end
+      end
+      report = env.execution_report(graph, inputs: {})
+      expect(report.failure).to include(path: [:quote], error_class: "KeyError")
+      expect(report.plan.map { |row| row[:status] }).to eq(%i[failed not_run failed not_run not_run])
+      expect(report.trace.map { |event| event.values_at(:node, :status) }).to eq(
+        [%i[early started], %i[quote started], %i[quote failed], %i[early failed]]
+      )
+      expect(report.trace).not_to include(have_key(:decision))
+      expect(report.explain).to include(finished_by: nil, skipped: [], outcomes: {})
+      expect(report.explain[:steps].last).to include(node: :quote, status: :failed)
+      expect { env.execute(graph, inputs: {}) }.to raise_error(KeyError) { |e| expect(e).to equal(error) }
+    end
+
     it "keeps plain, direct and raw outputs outside typed finish planning" do
       direct = env.compile do
         input :answer, Answer

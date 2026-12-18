@@ -75,7 +75,9 @@ RSpec.describe "Inline runtime observer" do
         output :result, reply
       end
     end.to raise_error(Igniter::Types::AdmissionError) { |error| expect(error.violation.code).to eq(:empty_list) }
-    expect(events.map { |e| e[:status] }).to eq(%i[started completed started failed])
+    expect(events.map { |e| e.values_at(:node, :status) }).to eq(
+      [%i[found started], %i[visits started], %i[visits completed], %i[found failed]]
+    )
     expect(events.last).to include(kind: :finish, node: :found, failure: :admission)
     expect(events.last).not_to have_key(:decision)
   end

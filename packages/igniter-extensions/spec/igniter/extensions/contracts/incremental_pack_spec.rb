@@ -3,6 +3,19 @@
 require_relative "../../../spec_helper"
 
 RSpec.describe Igniter::Extensions::Contracts::IncrementalPack do
+  it "does not report a cached compute as bypassed by a finish" do
+    environment = Igniter::Extensions::Contracts.with(described_class, Igniter::Contracts::FlowControlPack)
+    session = described_class.session(environment) do
+      input :n
+      compute(:total, depends_on: [:n]) { |n:| n + 1 }
+      output :total
+    end
+    session.run(inputs: { n: 2 })
+    cached = session.run(inputs: { n: 2 })
+    expect(cached.skipped_nodes).to include(:total)
+    expect(environment.diagnose(cached.execution_result).section(:flow)).to eq(finished_by: nil, skipped: [])
+  end
+
   it "tracks changed, skipped, and backdated nodes across reruns" do
     environment = Igniter::Extensions::Contracts.with(described_class)
     session = described_class.session(environment) do

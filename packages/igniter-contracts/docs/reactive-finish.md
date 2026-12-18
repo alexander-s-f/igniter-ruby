@@ -1,8 +1,8 @@
 # Reactive Finish & Execution Segments
 
-This is a specification for the Ruby contracts package. Output-scoped finish
-and compilation of demand segments with path-sensitive typing are implemented.
-The current runtime walks a linear schedule; it does not execute the segments.
+The Ruby contracts package compiles typed finishes into demand segments
+with path-sensitive typing. The inline runtime executes these segments
+when available and otherwise walks the graph in order.
 
 ## Slice 1 — one owner for a typed result
 
@@ -76,16 +76,13 @@ Because a match returns and misses only subtract cases, a proof at first
 demand holds for all later demands. A failed proof reports the finish,
 phase, projection and remaining tags. Ruby guards never establish facts.
 
-For otherwise valid plannable graphs that need this proof, compile a linear
-schedule in first-demand order and check typed bindings on that schedule.
-Keep producer order within a stage. Unused declarations and their dependencies
-cannot move past their original eager consumers. Never use scheduling to
-repair a cycle, forward reference, unknown field or invalid route.
+For otherwise valid plannable graphs that need this proof, check bindings
+in first-demand order. Keep producer order within a stage. Unused declarations
+still constrain validation, even though the runtime need not execute them.
+Never use scheduling to repair a cycle, forward reference, unknown field
+or invalid route.
 
-This protects projections at runtime, but does **not** make guarded payloads
-lazy. The linear runtime can still compute prices before checking quote mode.
-
-## Target — planned runtime
+## Slice 4 — planned runtime
 
 For a pure, acyclic graph with one variant result, compile one immutable
 segment per finish. Keep the operations and their identities in the graph.
@@ -102,6 +99,19 @@ topological order, excluding values already available. The finish owns the
 predicate and route; no copy of a callable or second case table is needed.
 Inputs are admitted at the boundary. Do not speculate on, reorder or drop
 effects. No arbitrary jumps, event loop or dynamic graph discovery is required.
+
+An invocation first records its input operations, then runs the segments.
+The compiled plan contains no mutable execution state. A producer appears
+at most once on a taken path; no additional memoization is needed. Only
+executed nodes enter state, port receipts and the trace.
+
+The observer brackets materialization with the finish start and terminal
+event. A miss completes with `:pass`. A match completes with `:return` only
+after output admission. If a producer fails, it and the enclosing finish
+fail; the report keeps the original producer failure and any child evidence.
+Bypassed producers are `:skipped` anywhere in a successfully returned scope,
+including before the winning finish. Work not reached in a failed scope is
+`:not_run`, not a business decision.
 
 ### Booking::Search — planning fixture
 
