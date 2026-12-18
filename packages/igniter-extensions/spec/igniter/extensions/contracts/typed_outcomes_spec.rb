@@ -115,6 +115,28 @@ module BookingOutcomes
       expect(calls).to be_empty
     end
 
+    it "distinguishes a local guard from a forwarded case in a group" do
+      answer = Class.new(Igniter::Variant) do
+        cases_from CoverageResult, only: :not_covered
+        case_of :ready, "Ready."
+      end
+      graph = env.compile do
+        input :services, Igniter::List[Symbol]
+        coverage = input :coverage, CoverageResult
+        output :result, answer do
+          finish(:empty_request, outcome: :select_services) { |services:| services.empty? }
+          finish :not_covered, coverage.in.not_covered
+          finish :ready
+        end
+      end
+      expect(graph.describe.dig(:outcomes, :result, :select_services, :via)).to eq(%i[empty_request not_covered])
+      expect(graph.describe.dig(:outcomes, :result, :outside_service_area, :via)).to eq(:not_covered)
+      { [] => :empty_request, [:washer] => :not_covered }.each do |services, winner|
+        run = env.execute(graph, inputs: { services:, coverage: { tag: :select_services } })
+        expect(run.explain.dig(:outcomes, :result)).to include(code: :select_services, via: winner)
+      end
+    end
+
     it "prices only quotes and successful bookings, once, independently of availability" do
       log = calls
       answer = Class.new(Igniter::Variant) do
@@ -509,8 +531,12 @@ module BookingOutcomes
       malformed = {
         missing: -> { finish(:no_availability, outcome: :no_availability) { log << :guard } },
         unknown: -> { finish :bad, outcome: :typo },
-        duplicate: lambda do
+        incomplete: lambda do
           finish(:a, outcome: :no_availability) { true }
+          finish :no_availability
+        end,
+        duplicate_name: lambda do
+          finish(:no_availability) { true }
           finish :no_availability
         end,
         extra: -> { finish :no_availability, inputs: [:offers] },
@@ -524,7 +550,8 @@ module BookingOutcomes
           finish :no_availability
         end
       }
-      errors = { missing: /terminal/, unknown: /typo/, duplicate: /duplicate route/, extra: /unexpected fields/,
+      errors = { missing: /terminal/, unknown: /typo/, incomplete: /unrouted cases: .*offers_ready/,
+                 duplicate_name: /duplicate node names: no_availability/, extra: /unexpected fields/,
                  missing_payload: /missing fields/, after: /cannot follow terminal/, mixed: /mix raw/ }
       malformed.each do |key, declare|
         expect do

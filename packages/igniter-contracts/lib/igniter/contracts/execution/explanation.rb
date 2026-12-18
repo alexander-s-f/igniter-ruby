@@ -77,7 +77,7 @@ module Igniter
         def resolve(entries, code, finished_by)
           if @graph.routes
             tag = Types::Value.field(code, :tag)
-            return entries.fetch(tag).merge(code: tag, status: :matched)
+            return entries.fetch(tag).merge(code: tag, status: :matched, via: finished_by)
           end
 
           # Avoid invoking even is_a? or hash on arbitrary output objects.

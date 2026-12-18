@@ -44,7 +44,7 @@ module Igniter
           @sources = {}
           @routes = {}
           @remaining = {}
-          @outcomes = {}
+          @finishes_by_case = {}
         end
 
         def resolve(operations)
@@ -67,9 +67,9 @@ module Igniter
             issue(exit_node, "exits on :#{source} must leave exactly one case; remaining: #{detail}")
           end
           issue(@output, "requires an unconditional terminal finish") unless @terminal
-          missing = @cases.keys - @outcomes.keys
+          missing = @cases.keys - @finishes_by_case.keys
           issue(@output, "unrouted cases: #{missing.join(", ")}") unless missing.empty?
-          result = @output.with_attributes(@output.attributes.merge(routes: @routes.freeze, routed_outcomes: @outcomes.freeze))
+          result = @output.with_attributes(@output.attributes.merge(routes: @routes.freeze, routed_outcomes: routed_outcomes))
           resolved.map { |node| node.equal?(@output) ? result : node }
         end
 
@@ -145,11 +145,17 @@ module Igniter
         end
 
         def register(node, tag)
-          descriptor = @cases[tag]
-          return issue(node, "unknown outcome #{tag.inspect}") unless descriptor
-          return issue(node, "duplicate route for :#{tag}") if @outcomes.key?(tag)
+          return issue(node, "unknown outcome #{tag.inspect}") unless @cases.key?(tag)
 
-          @outcomes[tag] = { description: descriptor.description, via: node.name }.freeze
+          (@finishes_by_case[tag] ||= []) << node.name
+        end
+
+        # Group only the description. Execution priority belongs to the finishes.
+        def routed_outcomes
+          @finishes_by_case.to_h do |tag, names|
+            via = names.one? ? names.first : names.freeze
+            [tag, { description: @cases.fetch(tag).description, via: via }.freeze]
+          end.freeze
         end
 
         def issue(node, message)

@@ -489,10 +489,31 @@ A new source case cannot silently join a group. Each route records the
 selected `cases` and the `remaining` tags on the path past that exit.
 An opaque Ruby guard or an exit on another producer never narrows this one.
 
-Every result case needs exactly one route. Do not add a separate result
+Every result case needs at least one route. Do not add a separate result
 producer, an `outcome` table on the output, or raw hash-returning exits.
-`describe` derives the routes and descriptions without running the graph;
-`explain` reads the selected case and skipped steps without replay.
+
+### Multiple routes to one outcome
+
+The variant says **what** happened. The named finish says **why**. Several
+finishes can return the same case without changing their priority:
+
+```ruby
+output :result, SearchResult do
+  finish(:marketing_refused, outcome: :outside_call_scope) { |routing:| routing == :marketing_refused }
+  finish(:no_call_center_candidates, outcome: :outside_call_scope) { |routing:| routing == :empty_call_center }
+  finish(:outside_service_area) { |all_count:| all_count.zero? }
+  finish(:no_visible_locations, outcome: :outside_call_scope) { |visible_count:| visible_count.zero? }
+  finish :coverage_ready
+end
+```
+
+For this [call scope example](spec/igniter/contracts/multiple_routes_spec.rb),
+`graph.describe.dig(:outcomes, :result, :outside_call_scope, :via)` lists
+`[:marketing_refused, :no_call_center_candidates, :no_visible_locations]`.
+A case with one route keeps its single symbol. For an accepted call with
+two locations and none visible, `run.explain.dig(:outcomes, :result, :via)`
+is just `:no_visible_locations`, the actual `run.finished_by`. Neither
+inspection runs a guard.
 
 ## Ergonomics
 

@@ -26,9 +26,15 @@ end
   forwards the **matched tag** imported from that source, never the group
   name. Guards can bind payload fields with `inputs:` and name a distinct
   case with `outcome:`. The final exit must be unconditional.
-- Each public case has exactly one route. Validate import origin, field
-  bindings, types, disjointness and completeness before evaluation. Derive
-  descriptions from the variant. Never run guards while compiling or describing.
+- Each public case has **at least one** route. Finish names stay unique.
+  A guard, selector or terminal may share a result tag with another finish.
+  Check each route's bindings and types independently. Selectors on the
+  **same source** must still be disjoint and respect import and narrowing rules.
+- Derive one description per case from the variant. In `describe`, `via`
+  is a symbol for one finish or a frozen array of finish names in priority
+  order for multiple routes. This index never groups or reorders segments.
+  In a completed run, `explain` records only the actual `finished_by` as
+  `via`. Never run guards while compiling, describing or explaining.
 - First match wins, not the first dependency to become ready. A false guard
   continues. An exception, non-boolean guard or rejected result fails the run;
   none authorizes a fallback. Publish a result only after admission.
