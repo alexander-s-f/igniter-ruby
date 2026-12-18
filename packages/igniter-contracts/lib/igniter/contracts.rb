@@ -32,6 +32,7 @@ module Igniter
     Builder = Execution::Builder
     Compiler = Execution::Compiler
     ExecutionResult = Execution::ExecutionResult
+    ExecutionReport = Execution::ExecutionReport
     Runtime = Execution::Runtime
     DiagnosticsReport = Execution::DiagnosticsReport
     Diagnostics = Execution::Diagnostics

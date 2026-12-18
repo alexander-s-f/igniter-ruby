@@ -74,6 +74,11 @@ module Igniter
         new(inputs, profile: profile, observer: observer, **keyword_inputs)
       end
 
+      def execution_report(inputs = nil, profile: self.profile, **keyword_inputs)
+        graph = compile(profile: profile)
+        Contracts.execution_report(graph, inputs: (inputs || {}).merge(keyword_inputs), profile: profile)
+      end
+
       def execute(inputs = nil, profile: self.profile, observer: nil, **keyword_inputs)
         contract = new(inputs, profile: profile, observer: observer, **keyword_inputs)
         contract.execution_result

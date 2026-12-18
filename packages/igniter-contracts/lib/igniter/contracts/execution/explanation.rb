@@ -36,10 +36,27 @@ module Igniter
           @steps << step.freeze
         end
 
+        # Unwind a failed local composition from the leaf up. Only a completed
+        # graph can resolve an outcome or claim it skipped nodes by choice.
+        def interrupted(operation, child:, ports:)
+          failed = { node: operation.name, kind: operation.kind, status: :failed }
+          rule = @semantics.dig(:rules, operation.name) unless operation.output?
+          failed[:rule] = rule if rule
+          failed[:child] = child if child
+          @steps << failed.freeze
+          snapshot({}, nil, ports)
+        end
+
         def finish(outputs, finished_by, ports: nil)
           outcomes = @semantics.fetch(:outcomes, {}).to_h do |name, entries|
             [name, resolve(entries, outputs.fetch(name), finished_by).freeze]
           end
+          snapshot(outcomes, finished_by, ports)
+        end
+
+        private
+
+        def snapshot(outcomes, finished_by, ports)
           explanation = {
             purpose: @semantics[:purpose], outcomes: outcomes.freeze,
             finished_by: finished_by, steps: @steps.freeze,
@@ -48,8 +65,6 @@ module Igniter
           explanation[:ports] = ports if ports
           explanation.freeze
         end
-
-        private
 
         # Do not dispatch count/size to an application collection or lazy query.
         def observe_count(step, value)

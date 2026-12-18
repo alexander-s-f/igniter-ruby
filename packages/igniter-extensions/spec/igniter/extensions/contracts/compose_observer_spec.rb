@@ -55,4 +55,29 @@ RSpec.describe "Observed local composition" do
     expect(failures).to eq([[:compute, :failed, %i[quote quote]], [:compose, :failed, [:quote]]])
     expect(events.map { |event| event[:kind] }).not_to include(:output)
   end
+
+  it "keeps the first failure and the child evidence distinct from the enclosing failure" do
+    report = env.execution_report(plan, inputs: { fee: 0 })
+    expect(report.failure).to include(path: %i[quote quote], kind: :compute, category: :admission)
+    expect(report.explain[:steps].last[:status]).to eq(:failed)
+    expect(report.explain.dig(:steps, -1, :child, :steps, -1)).to include(node: :quote, status: :failed)
+    expect(report.plan.map { |row| row[:status] }).to eq(%i[completed failed completed failed not_run not_run])
+    expect(env.execution_report(plan, inputs: { fee: 1 })).to be_success
+  end
+
+  it "does not invent local events for a custom invoker or include its literal bindings" do
+    invoker = ->(invocation:) { Igniter::Extensions::Contracts::ComposePack::LocalInvoker.call(invocation: invocation) }
+    graph = env.compile do
+      compose :quote, inputs: { fee: "private" }, output: :fee, via: invoker do
+        input :fee
+        output :fee
+      end
+      output :quote
+    end
+    report = env.execution_report(graph, inputs: {})
+    expect(report).to be_success
+    expect(report.plan.map { |row| row[:status] }).to eq(%i[completed unobserved unobserved completed])
+    expect(report.trace.map { |event| event[:path] }.uniq).to eq([[:quote]])
+    expect(report.to_h.inspect).not_to include("private")
+  end
 end

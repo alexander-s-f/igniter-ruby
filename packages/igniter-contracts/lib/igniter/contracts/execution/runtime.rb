@@ -37,7 +37,9 @@ module Igniter
               observer&.completed(operation, returned: !finished_by.nil?)
               break if finished_by
             rescue StandardError => e
-              observer&.failed(operation, e)
+              observer&.failed(operation, e) do |child|
+                trace.interrupted(operation, child: child, ports: ports&.snapshot)
+              end
               raise
             end
 

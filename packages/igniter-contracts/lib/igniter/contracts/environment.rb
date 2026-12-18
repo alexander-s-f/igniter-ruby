@@ -21,6 +21,10 @@ module Igniter
         Contracts.compilation_report(profile: profile, &block)
       end
 
+      def execution_report(compiled_graph, inputs:)
+        Contracts.execution_report(compiled_graph, inputs: inputs, profile: profile)
+      end
+
       def execute(compiled_graph, inputs:, observer: nil)
         Contracts.execute(compiled_graph, inputs: inputs, profile: profile, observer: observer)
       end

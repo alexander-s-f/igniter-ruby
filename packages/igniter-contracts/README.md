@@ -600,6 +600,51 @@ or `instance.update_inputs`. It is not retained for later updates. Supply a
 business input named `observer` in the positional hash, e.g.
 `MyContract.execute({ observer: value }, observer: listener)`.
 
+## Execution report
+
+`execution_report` **runs the graph once**, including effects. Use it instead
+of `execute` for diagnostics, not as a follow-up call. Reading a report or
+serializing `report.to_h` never calls a handler. For a business result and
+the original raising behavior, keep using `execute` with an optional observer.
+
+```ruby
+require "igniter-contracts"
+
+class VisitQuote < Igniter::Contract
+  define do
+    input :fee, Integer
+    compute(:price, returns: Integer) { |fee:| fee if fee.positive? }
+    output :price, Integer
+  end
+end
+
+report = VisitQuote.execution_report(fee: 0)
+report.failure?                       # => true
+report.failure[:path]                 # => [:price]
+report.failure.dig(:violation, :code) # => :wrong_type
+report.plan.map { |row| row[:status] } # => [:completed, :failed, :not_run]
+```
+
+For a compiled graph, use `env.execution_report(graph, inputs: ...)`. A
+normal return (including a negative business outcome) is `:completed`.
+Execution `StandardError`s become `:failed`; contract compilation still raises.
+
+- `plan` lists operations in declaration order with their actual status.
+  Match to `trace` by path **and** kind. A taken exit marks bypassed nodes
+  `:skipped` and its output declarations `:via_finish`. Unreached work after
+  failure is `:not_run`. Custom invoker internals are `:unobserved`.
+- `trace` is the ordered observer stream. `explain` is the same explanation
+  as on a successful run, or the completed prefix plus a failed step in
+  each interrupted scope. It is nil if input admission prevented execution.
+- `failure` identifies the first failure, not the last enclosing compose.
+  A type violation has its own finer field/index path. No raw inputs, outputs,
+  exception messages or backtraces are included. Names, descriptions and
+  explanatory metadata supplied by extensions must be public.
+
+This is separate from the optional `ExecutionReportPack` diagnostics section,
+which reads a completed result and includes its output values. A failed
+effect does **not** prove that a write was rolled back. Never infer a retry.
+
 ## Decision evidence
 
 Declare a closed vocabulary on the compute that owns a filter. The block

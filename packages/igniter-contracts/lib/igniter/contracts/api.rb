@@ -35,6 +35,10 @@ module Igniter
         Execution::Compiler.compilation_report(profile: profile, &block)
       end
 
+      def execution_report(compiled_graph, inputs:, profile: default_profile)
+        ExecutionReport.capture(compiled_graph, inputs: inputs, profile: profile)
+      end
+
       def execute(compiled_graph, inputs:, profile: default_profile, observer: nil)
         execute_with(:inline, compiled_graph, inputs: inputs, profile: profile, observer: observer)
       end
