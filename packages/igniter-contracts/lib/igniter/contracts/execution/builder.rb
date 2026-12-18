@@ -95,6 +95,11 @@ module Igniter
           @semantics
         end
 
+        def declare_output(name, **attributes, &block)
+          OutputScope.new(self, name).declare(&block) if block
+          add_operation(kind: :output, name: name, **attributes)
+        end
+
         def add_operation(kind:, name:, **attributes)
           normalized_kind = kind.to_sym
           unless profile.supports_node_kind?(normalized_kind)

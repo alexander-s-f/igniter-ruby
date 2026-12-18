@@ -405,9 +405,10 @@ class Availability < Igniter::Contract
   define do
     input :providers, Igniter::NonEmptyList[Symbol]
     compute(:slots, returns: Igniter::List[Integer]) { |providers:| providers.include?(:busy) ? [] : [10, 12] }
-    finish(:no_availability) { |slots:| slots.empty? }
-    finish :available, inputs: [:slots]
-    output :availability, AvailabilityResult
+    output :availability, AvailabilityResult do
+      finish(:no_availability) { |slots:| slots.empty? }
+      finish :available, inputs: [:slots]
+    end
   end
 end
 
@@ -427,6 +428,17 @@ run.output(:result).starts                        # => [10, 12]
 run.explain.dig(:outcomes, :result, :via)          # => :offers_ready
 plan.describe.dig(:outcomes, :result, :no_availability, :via) # => :no_slots
 ```
+
+Use `output :name, Variant do ... end` to group the finishes for one result.
+The first match wins. Inside the block, use the enclosing graph's references
+or `port(:name)`. Do not mix scoped and flat finishes in the same contract.
+An `outcome` description block is a separate form, not a routing table.
+
+Why is the parent above still flat? Scoped finishes run at the output's
+position. They do not defer upstream computations. The parent must exclude
+coverage misses **before** reading `coverage.providers` to call Availability.
+See [Reactive Finish & Execution Segments](docs/reactive-finish.md) for
+the current boundary and planned execution semantics.
 
 - **Forward:** `.is.tag` selects one case, `.in.group` a named set, and
   `.in(:a, :b)` two or more distinct tags. A match returns the original

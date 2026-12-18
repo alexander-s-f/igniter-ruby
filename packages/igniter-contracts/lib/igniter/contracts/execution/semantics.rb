@@ -5,29 +5,6 @@ module Igniter
     module Execution
       # Definition-time metadata. Never evaluate a node to describe it.
       class Semantics
-        class Outcomes
-          def initialize
-            @entries = {}
-          end
-
-          def outcome(code, description, via: nil)
-            raise ArgumentError, "outcome code must be a symbol" unless code.is_a?(Symbol)
-            raise ArgumentError, "duplicate outcome :#{code}" if @entries.key?(code)
-            raise ArgumentError, "via must name a finish node" unless via.nil? || via.is_a?(Symbol)
-
-            entry = { description: Semantics.text(:outcome, description) }
-            entry[:via] = via if via
-            @entries[code] = entry.freeze
-          end
-
-          def build(&block)
-            instance_eval(&block)
-            raise ArgumentError, "output block requires at least one outcome" if @entries.empty?
-
-            @entries.freeze
-          end
-        end
-
         def self.text(kind, value)
           raise ArgumentError, "#{kind} requires non-empty text" unless value.is_a?(String) && !value.strip.empty?
 
@@ -54,10 +31,10 @@ module Igniter
           @rules[node.to_sym] = self.class.text(:rule, description)
         end
 
-        def outcomes(output, &block)
+        def outcomes(output, entries)
           raise ArgumentError, "duplicate outcomes for :#{output}" if @outcomes.key?(output.to_sym)
 
-          @outcomes[output.to_sym] = Outcomes.new.build(&block)
+          @outcomes[output.to_sym] = entries.freeze
         end
 
         def snapshot

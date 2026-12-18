@@ -105,8 +105,7 @@ module Igniter
           }),
           output: DslKeyword.new(:output, lambda { |name, type = OMITTED, builder:, **attributes, &block|
             attributes[:port_type] = type unless type.equal?(OMITTED)
-            builder.semantics.outcomes(name, &block) if block
-            builder.add_operation(kind: :output, name: name, **attributes)
+            builder.declare_output(name, **attributes, &block)
           })
         }.freeze
 

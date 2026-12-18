@@ -1,0 +1,112 @@
+# Reactive Finish & Execution Segments
+
+This is a specification for the Ruby contracts package. **Slice 1: output-scoped
+finish** is the declaration surface. **Target: planned execution** describes
+the compiler and runtime that will consume it. A block alone does not make
+today's eager producers lazy.
+
+## Slice 1 — one owner for a typed result
+
+A `finish` is a named terminal of the current contract. Its name identifies
+the decision, not necessarily the public variant tag. An `output` owns the
+ordered alternatives for one result. It is not another computation.
+
+```ruby
+output :availability, AvailabilityResult do
+  finish(:no_availability) { |slots:| slots.empty? }
+  finish :available, inputs: [:slots]
+end
+```
+
+- Require the finish keyword from `FlowControlPack` and one typed variant
+  output with no separate producer. The block declares finishes, not new
+  graph nodes, other outputs or a second table of `outcome` descriptions.
+  Use local references or `port(:name)` from the enclosing graph.
+- Preserve the typed exit forms: a selector (`.is.tag`, `.in.group` or
+  `.in(:a, :b)`), a boolean guard, or an unconditional terminal. A selector
+  forwards the **matched tag** imported from that source, never the group
+  name. Guards can bind payload fields with `inputs:` and name a distinct
+  case with `outcome:`. The final exit must be unconditional.
+- Each public case has exactly one route. Validate import origin, field
+  bindings, types, disjointness and completeness before evaluation. Derive
+  descriptions from the variant. Never run guards while compiling or describing.
+- First match wins, not the first dependency to become ready. A false guard
+  continues. An exception, non-boolean guard or rejected result fails the run;
+  none authorizes a fallback. Publish a result only after admission.
+- Direct outputs, descriptive `outcome` blocks and the existing flat form
+  remain available. Do not mix flat and scoped exits in one graph, or use
+  raw hash-returning exits in an output block.
+
+**Current lowering:** emit the same finish operations, in order, immediately
+before their output. Existing validators, trace and explanation apply.
+Producers still run in declaration order. Keep interleaved flat exits when
+a later computation depends on narrowing or must not run on an earlier miss.
+Moving such exits into an output block is **not** a mechanical migration.
+
+## Target — planned execution (not part of slice 1)
+
+For a pure, acyclic graph with one variant result, compile one immutable
+segment per finish. Keep the operations and their identities in the graph.
+A segment refers to its finish and two ordered lists of producer references:
+
+1. **Prepare** only the dependencies of the selector or guard.
+2. **Match** once. On a miss, continue to the next segment.
+3. **Materialize** only the remaining dependencies of the selected payload.
+4. **Return** the admitted output. A failed materialization is a failure
+   of that path, not a miss.
+
+Prepare and materialize each include transitive dependencies in a stable
+topological order, excluding values already available. The finish owns the
+predicate and route; no copy of a callable or second case table is needed.
+Inputs are admitted at the boundary. Do not speculate on, reorder or drop
+effects. No arbitrary jumps, event loop or dynamic graph discovery is required.
+
+### Booking::Search — planning fixture
+
+Assume the existing booking graph plus a proposed `mode` input and a
+`quote_ready(prices)` case. This is a design example, not a lab API.
+
+```ruby
+output :result, SearchResult do
+  finish :not_covered, coverage.in.not_covered
+  finish(:quote_ready, inputs: [:prices]) { |mode:| mode == :quote }
+  finish :no_slots, availability.is.no_availability
+  finish :offers_ready, inputs: [:offers]
+end
+```
+
+| Finish, in priority order | Prepare | Materialize on match | Fact on continuation |
+| --- | --- | --- | --- |
+| not_covered | criteria, coverage | — | coverage is covered |
+| quote_ready | — | prices | No structural narrowing |
+| no_slots | availability | — | availability is available |
+| offers_ready | — | prices, offers | No continuation |
+
+Only **prepare** values survive a miss. Materialized values exist solely on
+a returning path. Both references to `prices` denote the same pricing node;
+the paths are exclusive. No artificial dependency on availability is needed.
+Quote mode skips availability, a full search without slots skips pricing,
+and a full success runs pricing once. Coverage misses take priority in either
+mode. Child contracts keep their own plans rather than expanding all paths.
+
+### Static guarantees and acceptance
+
+- Validate the whole graph, including cycles and invalid bindings. Check
+  projections against facts on **every path demanding them**, not source
+  position. Only structural selectors subtract known cases on a miss;
+  never infer facts from arbitrary Ruby predicates.
+- Reject `no_slots` before `not_covered`: preparing availability would read
+  `coverage.providers` before proving coverage. Report the demanding finish,
+  the unsafe projection and remaining cases. Likewise `availability.slots`
+  is safe only on the available path.
+- Moving independent compute declarations must not change the result or
+  cause speculative work. Swapping overlapping guards can change the result:
+  for an uncovered ZIP and empty services, the first applicable exit wins.
+- Describe the plan before execution. Trace actual producers and selected
+  exit without replay. Distinguish work skipped by a normal decision from
+  work not reached after failure. Preserve one identity per node even when
+  referenced from multiple segments.
+
+Segments fit the single continuation of each miss. Linear jumps or general
+basic blocks are unnecessary for this scope. Revisit that choice if paths
+can rejoin or independently requested outputs share live execution state.
