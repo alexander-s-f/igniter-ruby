@@ -23,7 +23,13 @@ module Igniter
           kernel
         end
 
-        def declare(name, builder:, **options, &block)
+        def declare(name, *conditions, builder:, **options, &block)
+          unless conditions.empty?
+            raise ArgumentError, "finish :#{name} expects one selector without options or a block" unless conditions.size == 1 && options.empty? && !block
+
+            return builder.add_operation(kind: :finish, name: name, **builder.finish_binding(name, conditions.first))
+          end
+
           if options.key?(:depends_on) || options.key?(:call)
             raise ArgumentError, "finish :#{name} cannot mix raw and typed options" unless (options.keys - %i[depends_on call]).empty?
             raise ArgumentError, "finish :#{name} accepts either call: or a block" if options[:call] && block
@@ -33,16 +39,6 @@ module Igniter
           end
           # The output declaration disambiguates a bare guard/terminal from a legacy finish.
           return builder.add_operation(kind: :finish, name: name, callable: block) if options.empty?
-
-          if options.key?(:from) || options.key?(:continue_on)
-            raise ArgumentError, "finish :#{name} expects only from: and continue_on:" unless options.keys.sort == %i[continue_on from] && !block
-
-            roots, paths = builder.resolve_bindings(name, { from: options[:from] }, typed: true, kind: :finish)
-            source = roots.fetch(:from)
-            raise ArgumentError, "finish :#{name} expects a whole variant port" unless source.is_a?(Symbol) && paths.empty?
-
-            return builder.add_operation(kind: :finish, name: name, from: source, continue_on: options[:continue_on])
-          end
 
           raise ArgumentError, "unknown finish options" unless (options.keys - %i[outcome inputs]).empty?
 

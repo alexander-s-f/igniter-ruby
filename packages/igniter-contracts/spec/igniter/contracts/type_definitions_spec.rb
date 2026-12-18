@@ -64,6 +64,53 @@ RSpec.describe "Igniter type definitions" do
     expect { type.case_of(:late, "Late.") }.to raise_error(error)
   end
 
+  it "names a frozen set of cases without adding a tag or losing the source of imports" do
+    tags = %i[outside busy]
+    source = Class.new(Igniter::Variant) do
+      case_of :outside, "Outside."
+      case_of :busy, "Busy."
+      case_of :ready, "Ready.", count: Integer
+      group :unavailable, tags
+    end
+    tags.clear
+    expect(source.groups).to eq(unavailable: %i[outside busy])
+    expect(source.describe[:groups]).to eq(source.groups)
+    expect(source.groups).to be_frozen
+    expect(source.groups[:unavailable]).to be_frozen
+    expect(source.build(tag: :unavailable).violation.code).to eq(:unknown_tag)
+    expect { source.group(:late, [:outside]) }.to raise_error(error, /sealed/)
+
+    target = Class.new(Igniter::Variant) { cases_from source, only: :unavailable }
+    expect(target.variants.keys).to eq(%i[outside busy])
+    expect(target.groups).to be_empty
+    expect(target.imports?(source, :busy)).to be(true)
+    expect(target.variants[:busy]).to equal(source.variants[:busy])
+  end
+
+  it "rejects ambiguous groups and invalid members without partially importing anything" do
+    type = Class.new(Igniter::Variant) do
+      case_of :empty, "Empty."
+      case_of :ready, "Ready.", count: Integer
+      group :all, %i[empty ready]
+    end
+    [[:all, [:empty]], [:ready, [:empty]], ["other", [:empty]], [:bad, []], %i[bad empty],
+     [:bad, [:missing]], [:bad, [:all]], [:bad, %i[empty empty]]].each do |name, tags|
+      expect { type.group(name, tags) }.to raise_error(error)
+    end
+    expect { type.case_of(:all, "Not a tag.") }.to raise_error(error)
+    target = Class.new(Igniter::Variant)
+    expect { target.cases_from(type, only: :all) }.to raise_error(error, /fields/)
+    expect { target.cases_from(type, only: :absent) }.to raise_error(error, /absent/)
+    target.cases_from(type, only: :empty)
+    target.group(:collides, [:empty])
+    more = Class.new(Igniter::Variant) do
+      case_of :first, "First."
+      case_of :collides, "Second."
+    end
+    expect { target.cases_from(more, only: %i[first collides]) }.to raise_error(error)
+    expect(target.variants.keys).to eq([:empty])
+  end
+
   it "imports only explicitly selected cases without payload or partial writes" do
     source = Class.new(Igniter::Variant) do
       case_of :empty, "Empty."

@@ -36,6 +36,7 @@ module Igniter
           @findings = findings
           @sources = {}
           @routes = {}
+          @remaining = {}
           @outcomes = {}
         end
 
@@ -52,6 +53,12 @@ module Igniter
             end
           end
 
+          @remaining.each do |source, (exit_node, remaining)|
+            next if remaining.one?
+
+            detail = remaining.empty? ? "none" : remaining.join(", ")
+            issue(exit_node, "exits on :#{source} must leave exactly one case; remaining: #{detail}")
+          end
           issue(@output, "requires an unconditional terminal finish") unless @terminal
           missing = @cases.keys - @outcomes.keys
           issue(@output, "unrouted cases: #{missing.join(", ")}") unless missing.empty?
@@ -75,25 +82,44 @@ module Igniter
 
         def forward(node)
           source = node.attribute(:from)
-          keep = node.attribute(:continue_on)
-          route = { from: source, continue_on: keep }
+          route = { from: source }
           type = @sources[source]
-          unless self.class.variant?(type) && type.variants.key?(keep)
-            issue(node, "requires a prior variant :#{source} with the declared continuation")
+          unless self.class.variant?(type)
+            issue(node, "requires a prior variant :#{source}")
             return route
           end
-          issue(node, "already narrowed :#{source}") if @routes.values.any? { |previous| previous[:from] == source }
 
-          type.variants.each do |tag, descriptor|
-            next if tag == keep
-
-            if descriptor.fields.empty? && @output.attribute(:port_type).imports?(type, tag)
-              register(node, tag)
-            else
-              issue(node, "case :#{tag} must be imported without payload from #{type.name}")
-            end
+          tags = node.attributes[:cases]
+          if node.attribute?(:group)
+            route[:group] = node.attribute(:group)
+            tags = type.groups[route[:group]]
           end
-          route
+          unless tags
+            issue(node, "unknown group :#{route[:group]} on :#{source}; use .is for a single case")
+            return route
+          end
+          previous, available = @remaining[source]
+          available ||= type.variants.keys
+          if previous && available.one?
+            issue(node, "already narrowed :#{source} to :#{available.first}")
+            return route
+          end
+
+          tags.each { |tag| forward_case(node, type, tag, available) }
+          remaining = (available - tags).freeze
+          @remaining[source] = [node, remaining]
+          route.merge(cases: tags, remaining: remaining)
+        end
+
+        def forward_case(node, type, tag, available)
+          descriptor = type.variants[tag]
+          return issue(node, "unknown case :#{tag} on :#{node.attribute(:from)}; use .in for a group") unless descriptor
+          return issue(node, "case :#{tag} already forwarded") unless available.include?(tag)
+
+          imported = descriptor.fields.empty? && @output.attribute(:port_type).imports?(type, tag)
+          return issue(node, "case :#{tag} must be imported without payload from #{type.name}") unless imported
+
+          register(node, tag)
         end
 
         def fixed(node)

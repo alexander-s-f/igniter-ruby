@@ -42,7 +42,7 @@ module Igniter
 
           if route.key?(:from)
             tag = Types::Value.field(state.fetch(route[:from]), :tag)
-            return tag unless tag == route[:continue_on]
+            return tag if route.fetch(:cases).include?(tag)
 
             return nil
           end

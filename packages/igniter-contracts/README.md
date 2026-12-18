@@ -105,8 +105,10 @@ invalid.violation.rule # => :positive_window
 - Exact symbol-keyed hashes become immutable instances with named readers and
   Ruby pattern matching. The same admitted record or variant can be reused
   without replaying predicates. Detached scalars, arrays and maps are checked again.
-- `.variants` lists case descriptors. Import selected payload-free cases with
-  `cases_from CoverageResult, only: %i[outside_service_area select_services]`.
+- `.variants` lists case descriptors. `.groups` maps group names to frozen lists
+  of declared tags. A group is not a new tag. Import payload-free cases with
+  `cases_from CoverageResult, only: :not_covered` (a group), a single tag or an
+  explicit tag list. Imports retain their descriptors, not the source's groups.
   Tag readers are shortcuts for symbols, never constructors.
 - A type is sealed on first use, including nesting and `.describe`. Use
   `.describe` for the schema and `admission.explain` for the recorded decision;
@@ -379,31 +381,44 @@ require "igniter/extensions/contracts"
 
 class CoverageResult < Igniter::Variant
   case_of :outside_service_area, "No local provider."
+  case_of :select_services, "Select a service."
+  case_of :no_common_provider, "No single provider."
   case_of :covered, "Coverage found.", providers: Igniter::NonEmptyList[Symbol]
+
+  group :not_covered, %i[outside_service_area select_services no_common_provider]
+end
+
+class AvailabilityResult < Igniter::Variant
+  case_of :no_availability, "No available visits."
+  case_of :available, "Free windows.", slots: Igniter::NonEmptyList[Integer]
 end
 
 class SearchResult < Igniter::Variant
-  cases_from CoverageResult, only: [:outside_service_area]
-  case_of :no_availability, "No available visits."
+  cases_from CoverageResult, only: :not_covered
+  cases_from AvailabilityResult, only: :no_availability
   case_of :offers_ready, "Choose a visit.", starts: Igniter::NonEmptyList[Integer]
 end
 
 class Availability < Igniter::Contract
+  self.profile = Igniter::Contracts.build_profile(Igniter::Contracts::FlowControlPack)
+
   define do
     input :providers, Igniter::NonEmptyList[Symbol]
     compute(:slots, returns: Igniter::List[Integer]) { |providers:| providers.include?(:busy) ? [] : [10, 12] }
-    output :slots, Igniter::List[Integer]
+    finish(:no_availability) { |slots:| slots.empty? }
+    finish :available, inputs: [:slots]
+    output :availability, AvailabilityResult
   end
 end
 
 env = Igniter::Contracts.with(Igniter::Extensions::Contracts::ComposePack, Igniter::Contracts::FlowControlPack)
 plan = env.compile do
   coverage = input :coverage, CoverageResult
-  finish :not_covered, from: coverage, continue_on: CoverageResult.covered
+  finish :not_covered, coverage.in.not_covered
 
-  compute(:slots, Availability, providers: coverage.providers)
-  finish(:no_slots, outcome: :no_availability) { |slots:| slots.empty? }
-  finish :offers_ready, inputs: { starts: :slots }
+  availability = compute(:availability, Availability, providers: coverage.providers)
+  finish :no_slots, availability.is.no_availability
+  finish :offers_ready, inputs: { starts: availability.slots }
   output :result, SearchResult
 end
 
@@ -413,10 +428,11 @@ run.explain.dig(:outcomes, :result, :via)          # => :offers_ready
 plan.describe.dig(:outcomes, :result, :no_availability, :via) # => :no_slots
 ```
 
-- **Forward:** only `:covered` reaches Availability. Every other source case
-  must be payload-free and imported directly with `cases_from`. The compiler
-  checks `coverage.providers` at the point of use. A Ruby predicate or a
-  check on another producer cannot establish that field.
+- **Forward:** `.is.tag` selects one case, `.in.group` a named set, and
+  `.in(:a, :b)` two or more distinct tags. A match returns the original
+  tag, not the exit name. Every selected case must be payload-free and
+  imported directly from that source type. Use brackets for collisions
+  with Ruby methods, e.g. `source.is[:class]`.
 - **Guard:** a block names earlier ports by required keyword. Exactly `true`
   selects the case, `false` continues; other values and exceptions fail the
   run. The case defaults to the exit name.
@@ -424,6 +440,20 @@ plan.describe.dig(:outcomes, :result, :no_availability, :via) # => :no_slots
   `inputs: [:offers]` for matching names. At a result boundary a `List[T]`
   can fill a `NonEmptyList[T]` field: only emptiness is checked at runtime,
   without rechecking elements. Failure is an admission error, not another case.
+
+You can replace the single group exit above with two distinct decisions:
+
+```ruby
+finish :no_match, coverage.in(:outside_service_area, :no_common_provider)
+# Both :select_services and :covered remain. No providers projection yet.
+finish :needs_input, coverage.is.select_services
+# Only :covered remains. coverage.providers is now safe.
+```
+
+Exits on a producer must be disjoint and together leave exactly one case.
+A new source case cannot silently join a group. Each route records the
+selected `cases` and the `remaining` tags on the path past that exit.
+An opaque Ruby guard or an exit on another producer never narrows this one.
 
 Every result case needs exactly one route. Do not add a separate result
 producer, an `outcome` table on the output, or raw hash-returning exits.

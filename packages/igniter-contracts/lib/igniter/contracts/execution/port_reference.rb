@@ -5,6 +5,8 @@ module Igniter
     module Execution
       # Definition-time syntax only. No reference or builder survives on a bound edge.
       class PortReference
+        CaseSet = Struct.new(:port, :tags)
+
         attr_reader :path
 
         def initialize(scope, path)
@@ -21,6 +23,16 @@ module Igniter
           raise ArgumentError, "port fields must be symbols" unless field.is_a?(Symbol)
 
           self.class.new(@scope, path + [field])
+        end
+
+        def in(*tags)
+          raise ArgumentError, "in does not accept a block" if block_given?
+          return self[:in] if tags.empty?
+
+          valid = tags.size >= 2 && tags.all?(Symbol) && tags.uniq == tags
+          raise ArgumentError, "in expects two or more distinct case symbols; use .is for a single case" unless valid
+
+          CaseSet.new(self, tags.freeze).freeze
         end
 
         private

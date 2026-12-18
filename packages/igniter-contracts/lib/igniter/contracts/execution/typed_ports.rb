@@ -125,7 +125,8 @@ module Igniter
           if route.key?(:from)
             root = route.fetch(:from)
             type = @producers[root]
-            @narrowed[root] = type.variants[route[:continue_on]] if OutcomePlan.variant?(type)
+            remaining = route[:remaining]
+            @narrowed[root] = type.variants.fetch(remaining.first) if remaining&.one?
             return
           end
 
@@ -183,7 +184,7 @@ module Igniter
                      end
             if OutcomePlan.variant?(type) && !fields
               return issue(:invalid_port_projection, node,
-                           "#{path.join(".")} -> #{target} requires a preceding finish with continue_on: for :#{path.first}",
+                           "#{path.join(".")} -> #{target} requires a preceding finish on #{path.first}.is.<case> or #{path.first}.in.<group> leaving one case",
                            source: path, target: target, field: field, actual: type.name, expected: expected&.name)
             end
             unless fields&.key?(field)

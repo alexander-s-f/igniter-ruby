@@ -11,10 +11,11 @@ module BookingOutcomes
     case_of :select_services, "Select a service."
     case_of :no_common_provider, "No single provider."
     case_of :covered, "Coverage found.", providers: Providers
+    group :not_covered, %i[outside_service_area select_services no_common_provider]
   end
 
   class SearchResult < Igniter::Variant
-    cases_from CoverageResult, only: %i[outside_service_area select_services no_common_provider]
+    cases_from CoverageResult, only: :not_covered
     case_of :no_availability, "No available visits."
     case_of :offers_ready, "Select a visit.", offers: Igniter::NonEmptyList[Integer]
   end
@@ -66,7 +67,7 @@ module BookingOutcomes
         input :services, Igniter::List[Symbol]
         coverage = compute(:coverage, Coverage, zip: :zip, services: :services)
         providers = coverage.providers
-        finish :not_covered, from: coverage, continue_on: CoverageResult.covered
+        finish :not_covered, coverage.in.not_covered
 
         compute(:slots, Availability, providers:)
         finish :no_slots, outcome: :no_availability do |slots:|
@@ -86,7 +87,10 @@ module BookingOutcomes
       info = search.describe
       expect(info.fetch(:outcomes).fetch(:result).keys).to eq(SearchResult.variants.keys)
       expect(info.dig(:outcomes, :result, :select_services)).to eq(description: "Select a service.", via: :not_covered)
-      expect(info.dig(:routes, :not_covered)).to include(from: :coverage, continue_on: :covered)
+      route = info.dig(:routes, :not_covered)
+      expect(route).to eq(from: :coverage, group: :not_covered, cases: CoverageResult.groups.fetch(:not_covered), remaining: [:covered])
+      expect(route[:cases]).to be_frozen
+      expect(info.dig(:types, CoverageResult.name, :groups, :not_covered)).to eq(route[:cases])
       expect(info.dig(:routes, :no_slots)).to include(guard: [:slots], outcome: :no_availability)
       expect(info.dig(:routes, :offers_ready)).to include(inputs: { offers: :offers })
       expect(info.dig(:bindings, :slots, :inputs, :providers)).to eq(%i[coverage providers])
@@ -145,7 +149,7 @@ module BookingOutcomes
           sibling = input :other, CoverageResult
           finish(:opaque, outcome: :no_availability) { |coverage:| coverage.tag != :covered } if reason == :opaque
           compute(:early, Availability, providers: original.providers) unless reason == :sibling
-          finish :not_covered, from: original, continue_on: :covered
+          finish :not_covered, original.in.not_covered
           compute(:slots, Availability, providers: reason == :sibling ? sibling.providers : original.providers)
           finish(:no_slots, outcome: :no_availability) { |slots:| slots.empty? } unless reason == :opaque
           finish :offers_ready, inputs: { offers: :slots }
@@ -156,6 +160,38 @@ module BookingOutcomes
       end
     end
 
+    it "removes explicit sets in order and exposes the payload only on the last remaining case" do
+      define_graph = lambda do |early|
+        env.compilation_report do
+          coverage = input :coverage, CoverageResult
+          finish :no_match, coverage.in(:outside_service_area, :no_common_provider)
+          compute(:early, Availability, providers: coverage.providers) if early
+          finish :needs_input, coverage.is.select_services
+          compute(:slots, Availability, providers: coverage.providers)
+          finish(:no_availability) { |slots:| slots.empty? }
+          finish :offers_ready, inputs: { offers: :slots }
+          output :result, SearchResult
+        end
+      end
+      invalid = define_graph.call(true)
+      expect(invalid.findings.map(&:code)).to eq([:invalid_port_projection])
+      expect(invalid.findings.first.subjects).to eq([:early])
+      plan = define_graph.call(false).to_compiled_graph
+      routes = plan.describe.fetch(:routes)
+      expect(routes[:no_match]).to eq(from: :coverage, cases: %i[outside_service_area no_common_provider],
+                                      remaining: %i[select_services covered])
+      expect(routes[:needs_input]).to eq(from: :coverage, cases: [:select_services], remaining: [:covered])
+      expect(routes[:no_match][:remaining]).to be_frozen
+      { outside_service_area: :no_match, no_common_provider: :no_match, select_services: :needs_input }.each do |tag, via|
+        run = env.execute(plan, inputs: { coverage: { tag: tag } })
+        expect(run.finished_by).to eq(via)
+        expect(run.output(:result).tag).to eq(tag)
+        expect(run.state.key?(:slots)).to be(false)
+      end
+      run = env.execute(plan, inputs: { coverage: { tag: :covered, providers: [:north] } })
+      expect(run.output(:result).offers).to eq([10, 12])
+    end
+
     it "forwards a checked projection to a terminal payload and preserves the exact field type" do
       result_type = Class.new(Igniter::Variant) do
         cases_from CoverageResult, only: %i[outside_service_area select_services no_common_provider]
@@ -163,7 +199,7 @@ module BookingOutcomes
       end
       run = env.run(inputs: { coverage: { tag: :covered, providers: [:north] } }) do
         input :coverage, CoverageResult
-        finish :stop, from: :coverage, continue_on: :covered
+        finish :stop, port(:coverage).in.not_covered
         finish :ready, inputs: { companies: port(:coverage)[:providers] }
         output :result, result_type
       end
@@ -180,7 +216,7 @@ module BookingOutcomes
       end
       graph = env.compile do
         coverage = compute(:source, bad)
-        finish :missed, from: coverage, continue_on: :covered
+        finish :missed, coverage.in.not_covered
         compute(:slots, Availability, providers: coverage.providers)
         finish(:no_slots, outcome: :no_availability) { |slots:| slots.empty? }
         finish :offers_ready, inputs: { offers: :slots }
@@ -192,22 +228,25 @@ module BookingOutcomes
       end
     end
 
-    it "rejects lookalike tags, new source cases, missing continuations and a second narrowing" do
+    it "rejects lookalike tags, ambiguous or empty remainders, unknown selectors and a second narrowing" do
       lookalike = Class.new(Igniter::Variant) do
         case_of :outside_service_area, "Different meaning."
         case_of :covered, "Found."
       end
       changed = Class.new(Igniter::Variant) do
-        cases_from CoverageResult, only: %i[outside_service_area select_services no_common_provider]
+        cases_from CoverageResult, only: :not_covered
         case_of :paused, "Temporarily paused."
         case_of :covered, "Covered.", providers: Providers
+        group :not_covered, CoverageResult.groups.fetch(:not_covered)
       end
-      [[lookalike, :covered, /outside_service_area/], [changed, :covered, /paused/],
-       [CoverageResult, :unknown, /continuation/], [String, :covered, /variant/]].each do |type, keep, error|
+      single = Class.new(Igniter::Variant) { case_of :only, "Only." }
+      [[lookalike, :outside_service_area, /outside_service_area.*imported/], [changed, :not_covered, /exactly one.*paused/],
+       [CoverageResult, :unknown, /unknown case :unknown/], [String, :covered, /variant/],
+       [single, :only, /exactly one.*none/], [CoverageResult, :covered, /covered.*without payload/]].each do |type, selector, error|
         expect do
           env.compile do
             source = input :source, type
-            finish :stop, from: source, continue_on: keep
+            finish :stop, selector == :not_covered ? source.in.not_covered : source.is[selector]
             finish :no_availability
             output :result, SearchResult
           end
@@ -215,13 +254,73 @@ module BookingOutcomes
       end
       expect do
         env.compile do
-          input :coverage, CoverageResult
-          finish :first, from: :coverage, continue_on: :covered
-          finish :second, from: :coverage, continue_on: :covered
+          coverage = input :coverage, CoverageResult
+          finish :first, coverage.in.not_covered
+          finish :second, coverage.in.not_covered
           finish :no_availability
           output :result, SearchResult
         end
       end.to raise_error(Igniter::Contracts::ValidationError, /already narrowed/)
+    end
+
+    it "checks selectors against their own namespace and rejects overlapping exits" do
+      {
+        /unknown case :not_covered/ => ->(c) { finish :bad, c.is.not_covered },
+        /unknown group :covered/ => ->(c) { finish :bad, c.in.covered },
+        /unknown case :missing/ => ->(c) { finish :bad, c.in(:outside_service_area, :missing) },
+        /select_services already forwarded/ => lambda do |c|
+          finish :first, c.is.select_services
+          finish :overlap, c.in.not_covered
+        end
+      }.each do |message, declare|
+        report = env.compilation_report do
+          coverage = input :coverage, CoverageResult
+          instance_exec(coverage, &declare)
+          finish :no_availability
+          output :result, SearchResult
+        end
+        expect(report.compiled_graph).to be_nil
+        expect(report.findings.first.message).to match(message)
+      end
+    end
+
+    it "rejects malformed selectors, mixed exits and positional projections" do
+      [
+        ->(c) { finish :bad, c.not_covered },
+        ->(c) { finish :bad, c.not.covered },
+        ->(c) { finish :bad, c.providers.is.ready },
+        ->(c) { finish :bad, c.providers.in(:left, :right) },
+        ->(c) { finish :bad, c.in },
+        ->(c) { finish :bad, c.in(:covered) },
+        ->(c) { finish :bad, c.in(:a, "b") },
+        ->(c) { finish :bad, c.in(:a, :a) },
+        ->(c) { finish :bad, c.in.not_covered, outcome: :outside_service_area },
+        ->(c) { finish(:bad, c.in.not_covered) { true } },
+        ->(c) { finish :bad, c.in.not_covered, nil }
+      ].each do |declare|
+        expect { env.compile { instance_exec(input(:coverage, CoverageResult), &declare) } }.to raise_error(ArgumentError)
+      end
+    end
+
+    it "rejects foreign selectors and reports duplicate names before execution" do
+      foreign = nil
+      env.compile { foreign = input :coverage, CoverageResult }
+      [foreign.in.not_covered, foreign.is.select_services, foreign.in(:outside_service_area, :no_common_provider)].each do |selector|
+        report = env.compilation_report do
+          input :coverage, CoverageResult
+          finish :stop, selector
+          finish :no_availability
+          output :result, SearchResult
+        end
+        expect(report.findings.map(&:code)).to include(:foreign_port_reference)
+      end
+      report = env.compilation_report do
+        coverage = input :coverage, CoverageResult
+        finish :stop, coverage.in.not_covered
+        finish :stop, outcome: :no_availability
+        output :result, SearchResult
+      end
+      expect(report.findings.map(&:code)).to include(:duplicate_node_names)
     end
 
     it "requires an import from the actual producer even when two variants share the same case object" do
@@ -238,7 +337,7 @@ module BookingOutcomes
       expect do
         env.compile do
           input :coverage, coverage
-          finish :missed, from: :coverage, continue_on: :covered
+          finish :missed, port(:coverage).is.miss
           finish :ready
           output :result, answer
         end

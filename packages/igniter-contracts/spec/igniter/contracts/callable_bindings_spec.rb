@@ -111,7 +111,7 @@ module CallableBindings
       plan.profile = profile
       plan.define do
         coverage = input :coverage, Coverage
-        finish :not_covered, from: coverage, continue_on: Coverage.covered
+        finish :not_covered, coverage.is.outside
         compute :provider, returns: String, call: choose, inputs: { candidates: coverage.providers }
         finish :ready, inputs: [:provider]
         output :result, Result
@@ -132,12 +132,12 @@ module CallableBindings
       report = contracts.compilation_report(profile: profile) do
         coverage = input :coverage, Coverage
         compute :provider, returns: String, call: choose, inputs: { candidates: coverage.providers }
-        finish :not_covered, from: coverage, continue_on: Coverage.covered
+        finish :not_covered, coverage.is.outside
         finish :ready, inputs: [:provider]
         output :result, Result
       end
       expect(report.findings.map(&:code)).to eq([:invalid_port_projection])
-      expect(report.findings.first.message).to include("coverage.providers", "candidates", "continue_on:")
+      expect(report.findings.first.message).to include("coverage.providers", "candidates", "finish", "coverage.is.")
     end
 
     it "reserves the injected keyword, not the source name, and still checks the return" do

@@ -50,6 +50,21 @@ module Igniter
           bindings
         end
 
+        # Only finish interprets these paths as selectors. Ordinary record
+        # projections can still have fields named :is or :in.
+        def finish_binding(name, condition)
+          inline = condition.is_a?(PortReference::CaseSet)
+          port = inline ? condition.port : condition
+          roots, paths = resolve_bindings(name, { from: port }, typed: true, kind: :finish)
+          case [inline, paths[:from]]
+          in [true, nil] then { from: roots.fetch(:from), cases: condition.tags }
+          in [false, [source, :is, tag]] then { from: source, cases: [tag].freeze }
+          in [false, [source, :in, group]] then { from: source, group: group }
+          else
+            raise ArgumentError, "finish :#{name} expects port.is.case, port.in.group or port.in(:a, :b)"
+          end
+        end
+
         def resolve_bindings(node, inputs, typed:, kind: :compose)
           return [inputs, {}] unless inputs.any? { |_target, source| source.is_a?(PortReference) }
 
