@@ -193,6 +193,10 @@ module Igniter
 
         def projected_type(node, path, type, target, expected)
           path.drop(1).each_with_index do |field, index|
+            if index.zero? && type.is_a?(Class) && type < Igniter::Source
+              return issue(:invalid_port_projection, node, "#{path.join(".")}: unknown or unavailable source fact :#{field}",
+                           source: path, target: target, field: field, actual: type.name, expected: expected&.name)
+            end
             fields = if type.is_a?(Class) && type < Igniter::Record
                        type.fields
                      elsif index.zero? && OutcomePlan.variant?(type)
@@ -222,6 +226,9 @@ module Igniter
         end
 
         def issue(code, node, detail, finding: ValidationFinding, **metadata)
+          if metadata.key?(:source) && node.attribute?(:source_paths)
+            metadata[:source] = node.attribute(:source_paths).fetch(metadata[:target], metadata[:source])
+          end
           @findings << finding.new(code: code, message: "#{node.kind} :#{node.name} #{detail}",
                                    subjects: [node.name], metadata: metadata)
           nil

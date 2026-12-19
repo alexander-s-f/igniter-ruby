@@ -34,11 +34,16 @@ module Igniter
             attributes[:port_type] < Igniter::Source
         end
 
+        def binds_inputs?
+          %i[compose compute finish].include?(kind) && attribute?(:inputs)
+        end
+
         def input_bindings
-          return unless %i[compose compute].include?(kind) && attribute?(:inputs)
+          return unless binds_inputs?
 
           roots = attribute(:inputs)
-          attribute?(:projections) ? roots.merge(attribute(:projections)).freeze : roots
+          paths = attributes[:source_paths] || attributes[:projections]
+          paths ? roots.merge(paths).freeze : roots
         end
 
         def to_h

@@ -279,26 +279,46 @@ or container is a new boundary. `explain` reads recorded decisions, not input va
 Saga, Incremental and custom child invokers reject typed plans rather than
 bypass admission.
 
-### Typed source (local P1)
+### Unified source ports
 
 Enable `Igniter::Contracts::SourcePack` alongside `FlowControlPack` in a
-typed graph with planned finishes. Declare a schema and explicitly import
-facts by name; the provider implements the same zero-argument methods.
+typed graph with planned finishes. Declare a source like any other input.
+Its provider implements a zero-argument method per fact.
 
 ```ruby
 class Inventory < Igniter::Source
   fact :remaining, Integer
 end
 
-# Inside define:
-source :stock, Inventory, only: [:remaining]
+class AvailabilityResult < Igniter::Variant
+  case_of :idle, "Nothing requested."
+  case_of :checked, "Inventory checked.", count: Integer
+end
+
+# Inside Availability.define:
+stock = input :stock, Inventory
+input :requested, Integer
+output :result, AvailabilityResult do
+  finish(:idle) { |requested:| requested.zero? }
+  finish :checked, inputs: { count: stock.remaining }
+end
 
 # At the call site, after building a stable snapshot:
 Inventory.bind(snapshot) do |stock|
-  Availability.execute(stock:)
-  Summary.execute(stock:)
+  Availability.execute(stock:, requested: 0) # skipped
+  Availability.execute(stock:, requested: 2) # read
+  Summary.execute(stock:)                    # reused if requested
 end
 ```
+
+`stock.remaining` declares a dependency, not a read. Use it in `compute`
+inputs, a child binding or a `finish` payload. The compiler checks the
+path, including record fields, and plans one `:fact` producer per referenced
+path (`:"stock.remaining"`). Bindings in describe and reports retain
+`[:stock, :remaining]`. Passing the whole `stock` to a typed child shares
+the binding without demanding any facts. Ruby blocks receive values, not a
+source reader. The explicit `source :stock, Inventory, only: [:remaining]`
+form still imports a bare `:remaining` producer.
 
 The adapter owns snapshot consistency. A binding is for sequential, inline
 use. It shares admitted values (including nil and zero) or failures between
@@ -308,7 +328,8 @@ is a planned producer, not a callable input: an unused segment never reads
 it, while every dependency of a reached guard is prepared before Ruby runs.
 The report distinguishes skipped facts, first reads and reuse, without
 publishing provider values. No eager fallback for unplannable graphs.
-See [typed source specs](spec/igniter/contracts/typed_source_spec.rb).
+See [source ports](spec/igniter/contracts/unified_source_ports_spec.rb)
+and [binding lifecycle](spec/igniter/contracts/typed_source_spec.rb).
 
 ### Typed references and projections
 

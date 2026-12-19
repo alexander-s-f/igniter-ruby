@@ -19,6 +19,9 @@ RSpec.describe "Igniter::Contracts assembly/execution boundaries" do
     "assembly/flow_control_pack.rb" => %w[
       Execution::FlowControl
     ],
+    "assembly/source_pack.rb" => %w[
+      Execution::SourcePorts
+    ],
     "assembly/step_result_pack.rb" => %w[
       Execution::StepResultDiagnostics
       Execution::StepResultRuntime

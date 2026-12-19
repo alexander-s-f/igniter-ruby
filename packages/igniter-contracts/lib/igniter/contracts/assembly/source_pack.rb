@@ -8,12 +8,13 @@ module Igniter
 
         def manifest
           PackManifest.new(name: :source, node_contracts: [PackManifest.node(:fact, requires_dsl: false)],
-                           registry_contracts: [PackManifest.dsl_keyword(:source)])
+                           registry_contracts: [PackManifest.dsl_keyword(:source), PackManifest.normalizer(:source_ports)])
         end
 
         def install_into(kernel)
           kernel.nodes.register(:fact, NodeType.new(kind: :fact, metadata: { category: :data }))
           kernel.dsl_keywords.register(:source, DslKeyword.new(:source, method(:declare)))
+          kernel.normalizers.register(:source_ports, Execution::SourcePorts.method(:normalize))
           kernel.runtime_handlers.register(:fact, method(:read))
           kernel
         end
@@ -32,7 +33,8 @@ module Igniter
         end
 
         def read(operation:, state:, **)
-          state.fetch(operation.attribute(:depends_on).first).read(operation.name)
+          source = state.fetch(operation.attribute(:depends_on).first)
+          source.read(operation.attributes.fetch(:fact_name, operation.name))
         end
       end
     end

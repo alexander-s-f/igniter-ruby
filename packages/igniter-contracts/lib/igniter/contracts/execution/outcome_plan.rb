@@ -132,8 +132,7 @@ module Igniter
         def fixed(node)
           outcome = node.attributes.fetch(:outcome, node.name)
           register(node, outcome)
-          inputs = node.attributes.fetch(:inputs, {})
-          route = { outcome: outcome, inputs: inputs.merge(node.attributes.fetch(:projections, {})).freeze }
+          route = { outcome: outcome, inputs: node.input_bindings || {}.freeze }
           guard = node.attribute(:callable)
           if guard
             issue(node, "guard expects required keywords only") unless guard.parameters.all? { |kind, _| kind == :keyreq }

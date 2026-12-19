@@ -26,6 +26,11 @@ module BookingReferences
     case_of :outside, "Unavailable."
   end
 
+  class Search < Igniter::Source
+    fact :criteria, Criteria
+    fact :services, Services
+  end
+
   class Pricing < Igniter::Contract
     define do
       input :services, Services
@@ -39,6 +44,35 @@ module BookingReferences
   RSpec.describe "Typed references and record projections" do
     let(:env) { Igniter::Contracts.with(Igniter::Extensions::Contracts::ComposePack, Igniter::Contracts::FlowControlPack) }
     let(:raw) { %i[dryer washer dryer] }
+
+    it "type checks both a fact and a field of a fact at the child input, preserving the author's path" do
+      environment = Igniter::Contracts.with(Igniter::Extensions::Contracts::ComposePack,
+                                            Igniter::Contracts::FlowControlPack, Igniter::Contracts::SourcePack)
+      compile = lambda do |path|
+        environment.compile do
+          search = input :search, Search
+          selected = path.reduce(search) { |ref, key| ref[key] }
+          compute(:quote, Pricing, services: selected)
+          output :result, Coverage do
+            finish(:outside) { |quote:| quote > 9000 }
+            finish :covered, inputs: { services: selected }
+          end
+        end
+      end
+
+      [[:services], %i[criteria services]].each do |path|
+        graph = compile.call(path)
+        expect(graph.describe.dig(:bindings, :quote, :inputs)).to eq(services: [:search, *path])
+        provider = double
+        value = path.first == :criteria ? { services: [:washer], zip: "10001" } : [:washer]
+        expect(provider).to receive(path.first).once.and_return(value)
+        run = environment.execute(graph, inputs: { search: Search.bind(provider) })
+        expect(run.state.fetch(:quote)).to eq(8000)
+        expect(run.output(:result).services).to eq([:washer])
+      end
+      expect { compile.call(%i[criteria zip]) }
+        .to raise_error(Igniter::Contracts::ValidationError, /compose :quote search\.criteria\.zip: String -> services:/)
+    end
 
     it "charges for normalized services, not the identically typed raw list" do
       calls = 0

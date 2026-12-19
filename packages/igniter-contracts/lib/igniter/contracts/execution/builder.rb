@@ -102,6 +102,8 @@ module Igniter
 
         def add_operation(kind:, name:, **attributes)
           normalized_kind = kind.to_sym
+          raise ArgumentError, "source_paths is reserved for the compiler" if attributes.key?(:source_paths)
+
           unless profile.supports_node_kind?(normalized_kind)
             raise UnknownNodeKindError,
                   "unknown node kind #{normalized_kind}"

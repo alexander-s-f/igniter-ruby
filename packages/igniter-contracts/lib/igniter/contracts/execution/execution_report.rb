@@ -126,6 +126,8 @@ module Igniter
               data[:type] = node.attribute(:port_type).name&.freeze
               bindings = node.input_bindings
               data[:bindings] = bindings if bindings
+            elsif node.kind == :finish && node.attribute?(:source_paths)
+              data[:bindings] = node.attribute(:route).fetch(:inputs)
             end
             data.freeze
           end

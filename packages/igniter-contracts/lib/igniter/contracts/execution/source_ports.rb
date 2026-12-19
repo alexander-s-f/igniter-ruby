@@ -1,0 +1,66 @@
+# frozen_string_literal: true
+
+module Igniter
+  module Contracts
+    module Execution
+      # Lower a qualified fact to an ordinary planned producer. Only its first
+      # reference declares it; the execution segments decide whether to read it.
+      class SourcePorts
+        def self.normalize(operations:, profile:)
+          new.normalize(operations)
+        end
+
+        def initialize
+          @schemas = {}
+          @facts = {}
+          @operations = []
+        end
+
+        def normalize(operations)
+          operations.each do |node|
+            type = node.attributes[:port_type]
+            if node.kind == :input && !node.source? && type.is_a?(Class) && type < Igniter::Source
+              @schemas[node.name] = type.facts
+              node = node.with_attributes(node.attributes.merge(source: true))
+            elsif !@schemas.empty? && node.attribute?(:projections) && node.binds_inputs?
+              node = bind(node)
+            end
+            @operations << node
+          end
+          @operations
+        end
+
+        private
+
+        def bind(node)
+          paths = node.attribute(:projections)
+          qualified = paths.select { |_, (root, key)| @schemas[root]&.key?(key) }
+          return node if qualified.empty?
+
+          inputs = node.attribute(:inputs).dup
+          projections = paths.except(*qualified.keys)
+          qualified.each do |target, (root, key, *fields)|
+            name = @facts[[root, key]] ||= declare_fact(root, key)
+            inputs[target] = name
+            projections[target] = [name, *fields].freeze unless fields.empty?
+          end
+
+          # Preserve author-facing paths independently of the runtime's roots.
+          attributes = node.attributes.merge(inputs: inputs.freeze, projections: projections.freeze,
+                                             source_paths: paths)
+          # OutcomePlan separates a finish's guard from its payload afterwards.
+          attributes[:depends_on] = inputs.values.grep(Symbol).uniq.freeze unless node.kind == :finish
+          node.with_attributes(attributes)
+        end
+
+        def declare_fact(root, key)
+          name = :"#{root}.#{key}"
+          @operations << Operation.new(kind: :fact, name: name,
+                                       attributes: { depends_on: [root].freeze, fact_name: key,
+                                                     port_type: @schemas.fetch(root).fetch(key) })
+          name
+        end
+      end
+    end
+  end
+end
