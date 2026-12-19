@@ -477,5 +477,4 @@ For current status, use:
 - [Contract-Native Store Research](docs/research/store-iterations.md)
 - [Contract-Native Store POC](docs/poc-specification.md)
 - [Contract-Native Store Sync Hub](docs/research/sync-hub-iterations.md)
-- [Contract Persistence Development Track](../../playgrounds/docs/research-horizon/contract-persistence-development-track.md)
 - [Contract-Native Store: Server Model](docs/server-model.md)

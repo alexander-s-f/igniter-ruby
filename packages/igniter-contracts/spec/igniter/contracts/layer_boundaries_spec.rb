@@ -70,10 +70,11 @@ RSpec.describe "Igniter::Contracts assembly/execution boundaries" do
   end
 
   it "keeps Execution free from Assembly mutation internals" do
-    execution_files = Dir.glob(File.join(CONTRACTS_ROOT, "execution/*.rb"))
+    execution_files = Dir.glob(File.join(CONTRACTS_ROOT, "execution/**/*.rb"))
                          .map { |path| path.delete_prefix("#{CONTRACTS_ROOT}/") }
                          .sort
 
+    expect(execution_files).to include(*EXECUTION_ALLOWED_ASSEMBLY_REFERENCES.keys)
     execution_files.each do |relative_path|
       allowed_references = EXECUTION_ALLOWED_ASSEMBLY_REFERENCES.fetch(relative_path, [])
       expect(namespace_references(relative_path, "Assembly")).to eq(allowed_references.sort), relative_path

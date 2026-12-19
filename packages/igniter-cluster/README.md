@@ -76,13 +76,10 @@ Cluster planning can now be executed explicitly too:
 By default these produce explicit simulated execution reports, leaving room for
 future real handlers without changing the plan shapes.
 
-Runnable illustrations live in `examples/cluster/`:
-
-- `routing.rb` for capability-aware remote compose
-- `incidents.rb` for durable incident history and active incident state
-- `incident_workflow.rb` for acknowledge/assign/silence/resolve workflow actions
-- `mesh_diagnostics.rb` for retry traces, projection reports, and operator-facing diagnostics
-- `remediation.rb` for turning active incidents into executable response steps
+For runnable cases, see [routing](spec/igniter/cluster/route_policy_spec.rb),
+[incident history](spec/igniter/cluster/memory_incident_registry_spec.rb),
+[diagnostics](spec/igniter/cluster/cluster_diagnostics_report_spec.rb)
+and [remediation](spec/igniter/cluster/remediation_policy_spec.rb).
 
 Mesh-oriented execution now has a first dedicated adapter layer too:
 

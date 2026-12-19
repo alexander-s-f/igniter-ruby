@@ -45,7 +45,7 @@ module SourceReaderExample
       expect(provider).to receive(:count).once.and_return(1)
       report = env.execution_report(graph, inputs: { zip: "10001", schedule: })
       expect(report.success?).to be(true)
-      reads = [{ path: [:schedule, :count], origin: :read }]
+      reads = [{ path: %i[schedule count], origin: :read }]
       expect(report.plan.find { |op| op[:kind] == :fact }).to include(origin: :reused)
       expect(report.plan.find { |op| op[:node] == :matched }).to include(reads:)
       expect(report.explain[:steps].last).to include(node: :matched, reads:)
@@ -88,7 +88,7 @@ module SourceReaderExample
         2.times do
           report = env.execution_report(graph, inputs: { zip: "10001", schedule: })
           expect(report.failure).to include(category:, path: [:matched], kind: :finish)
-          reads = [{ path: [:schedule, :count], origin: :failed }]
+          reads = [{ path: %i[schedule count], origin: :failed }]
           expect(report.plan.find { |row| row[:node] == :matched }).to include(status: :failed, reads:)
           expect(report.explain[:steps].last).to include(status: :failed, reads:)
           expect(JSON.generate(report.to_h)).not_to include("private detail")
@@ -114,7 +114,7 @@ module SourceReaderExample
         schedule = Schedule.bind(double(count:))
         report = env.execution_report(query, inputs: { schedule: })
         expect(report.success?).to eq(count.positive?)
-        expect(report.explain[:steps].first[:reads]).to eq([{ path: [:schedule, :count], origin: :read }])
+        expect(report.explain[:steps].first[:reads]).to eq([{ path: %i[schedule count], origin: :read }])
         expect { captured.last.count }.to raise_error(Igniter::Contracts::Error, /reader/)
         expect(schedule.read(:count)).to eq([:reused, count])
       end

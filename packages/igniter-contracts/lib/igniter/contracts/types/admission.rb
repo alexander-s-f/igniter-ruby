@@ -70,12 +70,8 @@ module Igniter
 
     def self.admit_fields(owner, fields, candidate, path)
       missing = fields.keys.find { |key| !candidate.key?(key) }
-      if missing
-        return Violation.new(type: owner.name, path: (path + [missing]).freeze, code: :missing_field).freeze
-      end
-      if fields.size != candidate.size
-        return Violation.new(type: owner.name, path: path.freeze, code: :unexpected_field).freeze
-      end
+      return Violation.new(type: owner.name, path: (path + [missing]).freeze, code: :missing_field).freeze if missing
+      return Violation.new(type: owner.name, path: path.freeze, code: :unexpected_field).freeze unless fields.size == candidate.size
 
       fields.to_h do |key, type|
         value = admit(type, candidate.fetch(key), path + [key])

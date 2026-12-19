@@ -6,7 +6,8 @@ module Igniter
       # Lower a qualified fact to an ordinary planned producer. Only its first
       # reference declares it; the execution segments decide whether to read it.
       class SourcePorts
-        def self.normalize(operations:, profile:)
+        # The normalizer hook requires profile:, but source paths are profile-independent.
+        def self.normalize(operations:, profile:) # rubocop:disable Lint/UnusedMethodArgument
           new.normalize(operations)
         end
 
@@ -30,11 +31,11 @@ module Igniter
 
         # A projected field is data, not a request for the whole source.
         # Keep explicit aliases distinct even when they share the same root.
-        def self.direct_dependencies(op)
-          return op.attributes.fetch(:depends_on, []) unless op.binds_inputs?
+        def self.direct_dependencies(node)
+          return node.attributes.fetch(:depends_on, []) unless node.binds_inputs?
 
-          paths = op.attributes.fetch(:projections, {})
-          op.attribute(:inputs).except(*paths.keys).values
+          paths = node.attributes.fetch(:projections, {})
+          node.attribute(:inputs).except(*paths.keys).values
         end
 
         def initialize

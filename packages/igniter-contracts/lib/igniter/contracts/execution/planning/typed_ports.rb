@@ -71,17 +71,18 @@ module Igniter
           sources = operations.select(&:source?).map(&:name)
           readers = SourcePorts.readers(operations)
           consumer = operations.find { |node| node.kind == :fact || readers.key?(node.name) }
-          if consumer && !(routed && ExecutionPlan.supported?(operations))
-            issue(:unplanned_fact, consumer, "requires a plannable typed finish graph")
-          end
+          unplanned = consumer && !(routed && ExecutionPlan.supported?(operations))
+          issue(:unplanned_fact, consumer, "requires a plannable typed finish graph") if unplanned
+
           operations.each do |node|
             next if %i[fact compose].include?(node.kind)
+
             direct = SourcePorts.direct_dependencies(node)
             allowed = readers.fetch(node.name, [])
             if node.kind == :finish && node.binds_inputs?
               # Only the guard can take a reader; payload fields must be values.
               guard = node.attributes.dig(:route, :guard) || []
-              direct = direct | (guard - allowed)
+              direct |= guard - allowed
             else
               direct -= allowed
             end
@@ -243,7 +244,8 @@ module Igniter
 
         def issue(code, node, detail, finding: ValidationFinding, **metadata)
           if metadata.key?(:source) && node.attribute?(:source_paths)
-            metadata[:source] = node.attribute(:source_paths).fetch(metadata[:target], metadata[:source])
+            paths = node.attribute(:source_paths)
+            metadata[:source] = paths.fetch(metadata[:target], metadata[:source])
           end
           @findings << finding.new(code: code, message: "#{node.kind} :#{node.name} #{detail}",
                                    subjects: [node.name], metadata: metadata)

@@ -2,9 +2,11 @@
 
 The Ruby contracts package compiles typed finishes into demand segments
 with path-sensitive typing. The inline runtime executes these segments
-when available and otherwise walks the graph in order.
+when available. Ordinary graphs without a plan run in order. Graphs that
+need lazy facts or source readers require a plan: they fail compilation
+rather than reading a provider eagerly.
 
-## Slice 1 — one owner for a typed result
+## One owner for a typed result
 
 A `finish` is a named terminal of the current contract. Its name identifies
 the decision, not necessarily the public variant tag. An `output` owns the
@@ -44,10 +46,10 @@ end
 
 **Current lowering:** emit the same finish operations, in order, immediately
 before their output. Existing validators, trace and explanation apply.
-Declaration order is retained when already safe. See Slice 3 for projections
+Declaration order is retained when already safe. See [path-sensitive typing](#path-sensitive-typing) for projections
 that would otherwise read a variant field before the appropriate selector.
 
-## Slice 2 — compiled segments
+## Compiled segments
 
 Read `graph.execution_plan` on a compiled graph, or
 `graph.describe[:execution_plan]` for a frozen, names-only view. The plan
@@ -63,12 +65,18 @@ An input is already admitted. A projection needs its root producer. A local
 child is one step with its own graph, not an inline expansion. No guard or
 producer runs during planning.
 
+A [source snapshot](sources.md) has two kinds of member. Projecting an
+admitted field needs only the input. Projecting a fact creates a planned
+producer. A guard that accepts the entire source instead receives a scoped
+reader; the plan records the port under `:readers`, not a guess about which
+facts the guard will need.
+
 There is no segment plan for direct outputs, raw exits, explicit effects,
 custom invokers or unknown operation kinds, including those inside children.
 Absence means `graph.execution_plan` is `nil` and the description omits the
 key. A Ruby callable remains opaque; a plan is not proof of purity.
 
-## Slice 3 — path-sensitive typing
+## Path-sensitive typing
 
 A reference declares a dependency, not a read. For a projection unresolved
 in declaration order, locate its producer's first demand in the segments,
@@ -88,7 +96,7 @@ still constrain validation, even though the runtime need not execute them.
 Never use scheduling to repair a cycle, forward reference, unknown field
 or invalid route.
 
-## Slice 4 — planned runtime
+## Planned runtime
 
 For a pure, acyclic graph with one variant result, compile one immutable
 segment per finish. Keep the operations and their identities in the graph.
@@ -108,8 +116,9 @@ effects. No arbitrary jumps, event loop or dynamic graph discovery is required.
 
 An invocation first records its input operations, then runs the segments.
 The compiled plan contains no mutable execution state. A producer appears
-at most once on a taken path; no additional memoization is needed. Only
-executed nodes enter state, port receipts and the trace.
+at most once on a taken path. Separately, the source binding shares a fact
+between a reader and a planned producer, even across sequential invocations.
+Only executed nodes enter state, port receipts and the trace.
 
 The observer brackets materialization with the finish start and terminal
 event. A miss completes with `:pass`. A match completes with `:return` only

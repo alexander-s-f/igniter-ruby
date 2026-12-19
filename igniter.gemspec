@@ -47,6 +47,7 @@ Gem::Specification.new do |spec|
     "lib/igniter/web.rb",
     "packages/igniter-contracts/lib/**/*.rb",
     "packages/igniter-contracts/README.md",
+    "packages/igniter-contracts/docs/*.md",
     "packages/igniter-embed/lib/**/*.rb",
     "packages/igniter-embed/README.md",
     "packages/igniter-extensions/lib/**/*.rb",

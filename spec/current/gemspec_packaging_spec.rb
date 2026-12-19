@@ -28,6 +28,18 @@ RSpec.describe "gemspec packaging" do
     expect(spec.require_paths).not_to include("packages/archive/igniter-core/lib")
   end
 
+  it "keeps the contract guides beside the README in both gems" do
+    umbrella = load_gemspec("igniter.gemspec")
+    contracts = load_gemspec("packages/igniter-contracts/igniter-contracts.gemspec")
+    guides = Dir.chdir(File.expand_path("../../packages/igniter-contracts", __dir__)) do
+      Dir["docs/*.md"]
+    end
+
+    expect(guides).not_to be_empty
+    expect(contracts.files).to include(*guides)
+    expect(umbrella.files).to include(*guides.map { |path| "packages/igniter-contracts/#{path}" })
+  end
+
   it "keeps igniter-extensions free from igniter-core runtime dependency" do
     spec = load_gemspec("packages/igniter-extensions/igniter-extensions.gemspec")
 

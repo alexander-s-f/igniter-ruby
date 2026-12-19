@@ -16,6 +16,7 @@ Gem::Specification.new do |spec|
 
   spec.files = Dir[
     "lib/**/*.rb",
+    "docs/*.md",
     "README.md"
   ].sort
 

@@ -20,10 +20,13 @@ It serves two goals:
 
 2. **Pressure on the core** — every new capability at this level surfaces gaps, friction, or bugs in `igniter-ledger`. This is intentional. Insights are recorded in the [Pressure & Insights](#pressure--insights) section below.
 
-### The Tunnel Metaphor
+### Companion integration
+
+The [Companion proof](docs/app-status.md) describes a separate application.
+Its former `examples/application/companion` path is not in this checkout.
 
 ```
-examples/application/companion   ←── app-level contracts, manifests, materializer
+  Companion application           ←── app-level contracts, manifests, materializer
                    │
                    │  digging toward each other
                    ▼
@@ -33,7 +36,7 @@ examples/application/companion   ←── app-level contracts, manifests, mater
   packages/igniter-ledger          ←── facts, WAL, scope, reactive (Rust/Ruby FFI)
 ```
 
-**Convergence point**: when `PersistenceSketchPack` in `examples/application/companion`
+**Convergence point**: when the Companion application’s `PersistenceSketchPack`
 drives its records through `Igniter::DurableModel::Store` instead of blob-JSON in SQLite.
 
 ## Docs
@@ -633,10 +636,9 @@ Candidate for a future DSL addition: `embedded :address do ... end`.
 
 ---
 
-### [pending] Convergence with `examples/application/companion`
+### Proposed convergence with Companion
 
-The current `CompanionStore` in `examples/application/companion/services/companion_store.rb`
-uses blob-JSON over SQLite. The target path:
+The historical `CompanionStore` used blob-JSON over SQLite. The target path:
 
 ```
 PersistenceSketchPack (DSL: persist/history/field/scope)
@@ -645,5 +647,4 @@ PersistenceSketchPack (DSL: persist/history/field/scope)
   → backed by Igniter::Ledger::LedgerStore (facts + WAL)
 ```
 
-When the first real `persist :reminders` flows through this stack end-to-end,
-the two tunnels will meet.
+The integration test would follow `persist :reminders` through this stack end-to-end.

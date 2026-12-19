@@ -389,10 +389,9 @@ The first canonical activator-to-pack migration target is now explicit:
 - `require "igniter/extensions/invariants"`
   -> `Igniter::Extensions::Contracts::InvariantsPack`
 
-See [examples/contracts/auditing.rb](../../examples/contracts/auditing.rb)
-and [examples/contracts/capabilities.rb](../../examples/contracts/capabilities.rb)
-The old monorepo examples are not part of this split-era baseline. Runnable
-walkthroughs should return through a curated examples transfer slice.
+See the [audit](spec/igniter/extensions/contracts/audit_pack_spec.rb) and
+[capabilities](spec/igniter/extensions/contracts/capabilities_pack_spec.rb)
+specs for executable examples.
 
 Docs:
 

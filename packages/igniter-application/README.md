@@ -109,7 +109,7 @@ environment.credentials.configured?(:openai_api_key)
 environment.credentials.fetch(:openai_api_key)
 ```
 
-See [Credentials](../../docs/guide/credentials.md).
+See the [credentials spec](spec/igniter/application/credentials_spec.rb).
 
 The application layer also now owns a first local session seam for durable
 host-side orchestration around contracts-native compose/collection flows:

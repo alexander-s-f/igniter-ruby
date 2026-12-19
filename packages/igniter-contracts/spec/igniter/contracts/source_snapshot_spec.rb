@@ -90,8 +90,10 @@ module SourceSnapshotExample
     end
 
     it "rejects collisions between fields and facts and incompatible static projections" do
-      expect { Class.new(Igniter::Source) { field :n, Integer; fact :n, Integer } }.to raise_error(ArgumentError, /duplicate/)
-      expect { Class.new(Igniter::Source) { fact :n, Integer; field :n, Integer } }.to raise_error(ArgumentError, /duplicate/)
+      fields = Class.new(Igniter::Source) { field :n, Integer }
+      facts = Class.new(Igniter::Source) { fact :n, Integer }
+      expect { fields.fact(:n, Integer) }.to raise_error(ArgumentError, /duplicate/)
+      expect { facts.field(:n, Integer) }.to raise_error(ArgumentError, /duplicate/)
       expect do
         env.compile do
           search = input :search, Search

@@ -1,58 +1,37 @@
-# Igniter Packages
+# Ruby packages
 
-Deprecated legacy material lives under private playgrounds and is reference-only.
-This directory is the current package map for the pre-v1 Igniter framework.
+Start with [Contracts](igniter-contracts/README.md) for standalone Ruby.
+Use [Embed](igniter-embed/README.md) to introduce a contract alongside an
+existing service. The host still owns transactions and production responses.
 
-## Active Platform Packages
+## What the umbrella includes
 
-- `igniter-contracts` - the contract graph kernel: DSL, compiler, runtime,
-  diagnostics, effects, and contractable service semantics.
-- `igniter-embed` - host-application bridge for registering contracts and
-  observing/shadowing existing services without changing primary responses.
-- `igniter-extensions` - optional packs, tooling, provenance, reactive,
-  differential, invariant, and operational extension lanes.
-- `igniter-ledger` - Ledger substrate for facts, histories, receipts, WAL,
-  replay, changefeed, Ledger Open Protocol, compaction activity, and intelligent
-  boundary proofs. Still pre-v1/POC, but now an active platform lane.
-- `igniter-ledger-client` - protocol-first client boundary for Store/Ledger
-  users; owns envelopes, transport adapters, errors, and future pool/retry
-  policy without embedding the storage engine.
-- `igniter-durable-model` - typed Record/History facade over `igniter-ledger`,
-  carrying app-facing persistence pressure back into Store/Ledger design.
-- `igniter-application` - contracts-native app runtime: manifests, providers,
-  services, credentials, agents, sessions, snapshots, and boot/shutdown plans.
-- `igniter-web` - operator and interaction surfaces for receipts, dashboards,
-  event streams, approval gates, investigation views, and app-local mounts.
-- `igniter-ai` - AI provider and execution lane.
-- `igniter-agents` - agent runtime lane for runs, turns, traces, state, and
-  approval-oriented execution.
-- `igniter-cluster` - distributed runtime seams for capability-aware peers,
-  planning, routing, ownership, health, and failover experiments.
-- `igniter-hub` - hub/synchronization lane for package-level coordination and
-  eventually externalized control surfaces.
-- `igniter-mcp-adapter` - MCP-facing transport surface for tools, reads, and
-  operator introspection.
+[The gemspec](../igniter.gemspec) lists the files shipped by `igniter`.
+[The entrypoint](../lib/igniter.rb) is narrower: a bundled package need
+not load on `require "igniter"`. For a single package use the entrypoint
+in its README.
 
-## Status
+| Package | Responsibility |
+| --- | --- |
+| [Contracts](igniter-contracts/README.md) | Types, graph DSL, compiler, execution and explanations |
+| [Extensions](igniter-extensions/README.md) | Optional packs, including child graph composition |
+| [Embed](igniter-embed/README.md) | Host registration, observation and shadow comparisons |
+| [Application](igniter-application/README.md) | Manifests, providers, services and lifecycle |
+| [Web](igniter-web/README.md) | Operator views, streams, approvals and mounts |
+| [AI](igniter-ai/README.md) | Provider registration and AI calls |
+| [Agents](igniter-agents/README.md) | Turns, state, traces and approvals |
+| [MCP adapter](igniter-mcp-adapter/README.md) | Tool and introspection transport |
+| [Cluster](igniter-cluster/README.md) | Peer capabilities, routing and failover experiments |
+| [Hub](igniter-hub/README.md) | Synchronization across peers |
 
-All packages are pre-v1. API stability, transport guarantees, and production
-deployment promises should be checked in the owning package README and current
-track docs before depending on them.
+## Separate from the umbrella
 
-The Ruby Framework `0.5.2` release covered the currently published Ruby gem
-line: `igniter`, `igniter-contracts`, `igniter-extensions`, `igniter-embed`,
-`igniter-ledger-client`, and `igniter-ledger`. Other package directories may be
-active source lanes or proof packages, but they are not implied by that release.
+| Package | Responsibility |
+| --- | --- |
+| [Ledger](igniter-ledger/README.md) | Experimental storage, history, replay, changefeeds and protocol |
+| [Ledger Client](igniter-ledger-client/README.md) | Requests, responses and transports without embedding the store |
+| [Durable Model](igniter-durable-model/README.md) | Application-facing records and histories backed by Ledger |
 
-`igniter-ledger` and `igniter-durable-model` are no longer parked as passive research
-packages. They remain experimental in API shape, but they are active foundation
-work for Ledger-backed companion systems.
-
-## Deferred / Conditional Work
-
-- Rebuild `igniter-server` only if an adapter surface is still needed after
-  `igniter-ledger`, `igniter-web`, MCP, and app-local mounts settle.
-
-Before adding provider clients, agent runtime logic, or application examples,
-open a focused design/implementation slice. The old dev-plan material was not
-bulk-carried into this split-era baseline.
+These groups describe the current checkout, not which versions have been
+released. See the [changelog](../CHANGELOG.md) for release history and
+[contributor guide](../docs/README.md) for the default test scope.

@@ -30,7 +30,7 @@ module UnifiedSourcePorts
     it "plans only referenced facts, independently of same-named inputs, and only on the winning path" do
       info = graph.describe
       expect(info[:ports][:nodes]).to eq("schedule.count": "Integer")
-      expect(info.dig(:routes, :matched, :inputs)).to eq(count: [:schedule, :count])
+      expect(info.dig(:routes, :matched, :inputs)).to eq(count: %i[schedule count])
       expect(info.dig(:execution_plan, :segments).last).to eq(finish: :matched, prepare: [], materialize: [:"schedule.count"])
       provider = double
       schedule = Schedule.bind(provider)
@@ -41,7 +41,7 @@ module UnifiedSourcePorts
       expect(env.execute(graph, inputs: { schedule:, count: 2 }).outputs.fetch(:result).count).to eq(8)
       repeated = env.execution_report(graph, inputs: { schedule:, count: 1 })
       expect(repeated.plan.find { |op| op[:kind] == :fact }).to include(path: [:"schedule.count"], origin: :reused)
-      expect(repeated.plan.find { |op| op[:node] == :matched }[:bindings]).to eq(count: [:schedule, :count])
+      expect(repeated.plan.find { |op| op[:node] == :matched }[:bindings]).to eq(count: %i[schedule count])
     end
 
     it "shares one producer per source path between compute and finish, not between bindings of one schema" do
@@ -54,13 +54,13 @@ module UnifiedSourcePorts
           finish :matched, inputs: { count: a.count }
         end
       end
-      paths = { left: [:a, :count], right: [:b, :count] }
+      paths = { left: %i[a count], right: %i[b count] }
       expect(comparison.describe.dig(:bindings, :delta, :inputs)).to eq(paths)
       run = env.execute(comparison, inputs: { a: Schedule.bind(double(count: 4)), b: Schedule.bind(double(count: 1)) })
       expect(run.state.fetch(:delta)).to eq(3)
       expect(run.outputs.fetch(:result).count).to eq(4)
       expect(run.explain[:steps].select { |step| step[:kind] == :fact }.map { |step| step[:node] })
-        .to eq([:"a.count", :"b.count"])
+        .to eq(%i[a.count b.count])
     end
 
     it "caches rejection at the qualified producer and keeps the provider value out of reports" do

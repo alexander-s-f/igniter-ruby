@@ -26,12 +26,17 @@ module Igniter
           projection = node.attributes.dig(:projections, key)
           return state.fetch(source) unless projection
 
-          value = SourceReads === state ? state.projection_root(source) : state.fetch(source)
-          if Igniter::Source::Binding === value
-            value = value.field(projection[1])
-            projection = projection.drop(1)
+          value = case state
+                  when SourceReads then state.projection_root(source)
+                  else state.fetch(source)
+                  end
+          # Match on the framework class, never on a product record's is_a?.
+          case value
+          when Igniter::Source::Binding
+            Types::Value.project(value.field(projection[1]), projection.drop(1))
+          else
+            Types::Value.project(value, projection)
           end
-          Types::Value.project(value, projection)
         end
 
         def initialize(graph, inputs)

@@ -41,13 +41,8 @@ The package should optimize for the shapes Igniter actually cares about:
 - agent-driven and environment-driven flows
 - long-lived wizard/process UIs
 
-Current design notes live in:
-
-- [docs/dev/igniter-web-target-plan.md](../../docs/dev/igniter-web-target-plan.md)
-- [docs/dev/igniter-web-dsl-sketch.md](../../docs/dev/igniter-web-dsl-sketch.md)
-
-For the richer application examples that exercise `igniter-web`, see
-[Application Showcase Portfolio](../../docs/guide/application-showcase-portfolio.md).
+See the [web DSL](spec/igniter/web/skeleton_spec.rb) and
+[screen composition](spec/igniter/web/composer_spec.rb) specs for runnable cases.
 
 ## Current Status
 
@@ -160,8 +155,7 @@ stream "/events", to: Igniter::Web.projection("Projections::ClusterEvents")
 `igniter-web` treats web as an optional surface inside an
 `igniter-application` capsule, not as the application itself.
 
-If you are starting from application structure, read the user-facing
-[Application Capsules guide](../../docs/guide/application-capsules.md) first.
+For application structure, start with [igniter-application](../igniter-application/README.md).
 This README explains the web-owned half of that boundary.
 
 Application layout owns only the top-level `:web` group:
@@ -432,11 +426,9 @@ agents, and CI logs. It remains application-owned reporting only; it does not
 load web classes, interpret surface metadata, mount routes, activate browser
 traffic, or mutate destination files.
 
-For the complete public transfer path, start with
-`examples/application/capsule_transfer_end_to_end.rb`. It demonstrates the
-application-owned chain from capsule declaration to receipt while keeping web
-surface metadata as supplied hashes. The example does not activate web routes,
-bind mounts, inspect screens/components, or require `igniter-web`.
+For a transfer from declaration to receipt, see the
+[application transfer spec](../igniter-application/spec/igniter/application/agent_aware_transfer_spec.rb).
+Transferring a capsule does not activate routes or bind mounts.
 
 After a transfer receipt, host integration is still a separate review boundary.
 Mount intents describe where a host might bind an interaction surface later;
