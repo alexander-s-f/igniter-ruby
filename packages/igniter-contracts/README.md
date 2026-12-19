@@ -311,24 +311,45 @@ Inventory.bind(snapshot) do |stock|
 end
 ```
 
-`stock.remaining` declares a dependency, not a read. Use it in `compute`
+**At definition time** `stock.remaining` declares a dependency, not a read. Use it in `compute`
 inputs, a child binding or a `finish` payload. The compiler checks the
 path, including record fields, and plans one `:fact` producer per referenced
 path (`:"stock.remaining"`). Bindings in describe and reports retain
 `[:stock, :remaining]`. Passing the whole `stock` to a typed child shares
-the binding without demanding any facts. Ruby blocks receive values, not a
-source reader. The explicit `source :stock, Inventory, only: [:remaining]`
-form still imports a bare `:remaining` producer.
+the binding without demanding any facts. The older
+`source :stock, Inventory, only: [:remaining]` form still imports a bare
+`:remaining` producer; it does not grant a reader to the declaring graph.
+
+**Inside a typed finish guard or compute**, a source argument is a reader
+for the duration of that call. Normal Ruby controls demand:
+
+```ruby
+finish :idle do |requested:, stock:|
+  requested.zero? || stock.remaining.zero?
+end
+finish :checked, inputs: { count: stock.remaining }
+```
+
+Here a zero request skips the provider. Otherwise the guard reads once;
+if the result needs the count, its planned fact reuses the admitted value.
+For names colliding with Ruby methods use `stock[:remaining]` syntax.
+Readers expire before the payload runs, even on exceptions. Pass the source
+port to a child, or a field to a result, never the reader itself.
+
+`describe` lists schema facts and `execution_plan[:readers]` by node. It
+does not infer calls from block bodies. Explain and execution reports
+show actual `reads` on the calling node, e.g.
+`[{ path: [:stock, :remaining], origin: :read }]`. An empty list means
+the callable ran without reading. A skipped node records no reads.
 
 The adapter owns snapshot consistency. A binding is for sequential, inline
 use. It shares admitted values (including nil and zero) or failures between
 consumers until closed; a new bind starts empty. Block exit closes it.
-Ordinary inputs and binding identity are checked before stepping. A fact
-is a planned producer, not a callable input: an unused segment never reads
-it, while every dependency of a reached guard is prepared before Ruby runs.
-The report distinguishes skipped facts, first reads and reuse, without
-publishing provider values. No eager fallback for unplannable graphs.
-See [source ports](spec/igniter/contracts/unified_source_ports_spec.rb)
+Ordinary inputs and binding identity are checked before stepping. Reader
+calls and planned facts use the same admission and cache. No eager fallback
+for unplannable graphs. No provider values in reports.
+See [reader specs](spec/igniter/contracts/source_reader_spec.rb),
+[source ports](spec/igniter/contracts/unified_source_ports_spec.rb)
 and [binding lifecycle](spec/igniter/contracts/typed_source_spec.rb).
 
 ### Typed references and projections

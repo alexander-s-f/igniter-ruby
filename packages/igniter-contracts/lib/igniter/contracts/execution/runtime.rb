@@ -18,6 +18,7 @@ module Igniter
         def initialize(graph, inputs, profile, observer)
           @graph = graph
           @profile = profile
+          @readers = graph.execution_plan&.readers
           @observer = RuntimeObserver.wrap(observer)
           @ports = PortAdmission.new(graph, inputs) if graph.typed?
           @inputs = NamedValues.new(inputs) unless @ports
@@ -58,11 +59,14 @@ module Igniter
 
         def step(operation, materialize: nil)
           @observer&.started(operation)
-          value = invoke(operation)
+          names = @readers&.[](operation.name)
+          scope = SourceReads.new(@state, names) if names
+          value = invoke(operation, scope)
           origin = value.first if operation.kind == :fact
           value = @ports.accept(operation, value) if @ports
           if operation.kind == :finish
             unless value.nil?
+              @trace.materializing(operation, scope.entries) if scope && materialize&.any?
               materialize&.each { |producer| step(producer) }
               FlowControl.complete(@graph, operation, value, @outputs, ports: @ports, state: @state)
               @finished_by = operation.name
@@ -71,21 +75,23 @@ module Igniter
             (operation.output? ? @outputs : @state).write(operation.name, value)
           end
 
-          @trace.record(operation, value)
-          @observer&.completed(operation, returned: !@finished_by.nil?, origin: origin)
+          @trace.record(operation, value, reads: scope&.entries)
+          @observer&.completed(operation, returned: !@finished_by.nil?, origin: origin, reads: scope&.entries)
         rescue StandardError => e
-          @observer&.failed(operation, e) do |child|
-            @trace.interrupted(operation, child: child, ports: @ports&.snapshot)
+          @observer&.failed(operation, e, reads: scope&.entries) do |child|
+            @trace.interrupted(operation, child: child, ports: @ports&.snapshot, reads: scope&.entries)
           end
           raise
         end
 
-        def invoke(operation)
+        def invoke(operation, scope)
           handler = @profile.runtime_handler(operation.kind)
           arguments = @ports ? @ports.inputs_for(operation, @state) : @inputs
-          options = { operation: operation, state: @state, outputs: @outputs, inputs: arguments, profile: @profile }
+          options = { operation: operation, state: scope || @state, outputs: @outputs, inputs: arguments, profile: @profile }
           options[:observer] = @observer.child(operation.name) if @observer && operation.kind == :compose
           handler.call(**options, &@trace.receiver(operation))
+        ensure
+          scope&.close
         end
       end
     end

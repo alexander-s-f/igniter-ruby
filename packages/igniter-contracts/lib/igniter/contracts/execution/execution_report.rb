@@ -67,7 +67,7 @@ module Igniter
             @child = super
           end
 
-          def failed(node, error)
+          def failed(node, error, reads: nil)
             super
             # A payload failure also fails the enclosing finish in this
             # scope. Preserve the first interruption and its child evidence.
@@ -122,6 +122,7 @@ module Igniter
             data[:depends_on] = node.attribute(:depends_on) if node.attribute?(:depends_on)
             data[:decision] = event[:decision] if event && event[:decision]
             data[:origin] = event[:origin] if event && event[:origin]
+            data[:reads] = event[:reads] if event && event[:reads]
             if node.attribute?(:port_type)
               data[:type] = node.attribute(:port_type).name&.freeze
               bindings = node.input_bindings

@@ -26,18 +26,18 @@ module Igniter
           emit(node, :started)
         end
 
-        def completed(node, returned:, origin: nil)
-          if node.kind == :finish
-            emit(node, :completed, decision: returned ? :return : :pass)
-          elsif node.kind == :fact
-            emit(node, :completed, origin: origin)
-          else
-            emit(node, :completed)
-          end
+        def completed(node, returned:, origin: nil, reads: nil)
+          details = {}
+          details[:decision] = returned ? :return : :pass if node.kind == :finish
+          details[:origin] = origin if node.kind == :fact
+          details[:reads] = reads if reads
+          emit(node, :completed, **details)
         end
 
-        def failed(node, error)
-          emit(node, :failed, failure: error.is_a?(Types::AdmissionError) ? :admission : :execution)
+        def failed(node, error, reads: nil)
+          details = { failure: error.is_a?(Types::AdmissionError) ? :admission : :execution }
+          details[:reads] = reads if reads
+          emit(node, :failed, **details)
         end
 
         private

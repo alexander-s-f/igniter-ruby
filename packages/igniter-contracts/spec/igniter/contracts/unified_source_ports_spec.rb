@@ -113,16 +113,19 @@ module UnifiedSourcePorts
       end.to raise_error(Igniter::Contracts::ValidationError, /String -> value: Integer/)
     end
 
-    it "keeps bindings opaque and refuses an unplanned fact" do
+    it "keeps bindings out of a finish payload, even when its guard can read the same source" do
       expect do
         env.compile do
           schedule = input :schedule, Schedule
           output :result, Result do
-            finish(:idle) { |schedule:| schedule.closed? }
-            finish :matched, inputs: { count: schedule.count }
+            finish(:matched, inputs: { count: schedule }) { |schedule:| schedule.count.positive? }
+            finish :idle
           end
         end
       end.to raise_error(Igniter::Contracts::ValidationError, /source binding/)
+    end
+
+    it "refuses an unplanned fact" do
       expect do
         env.compile do
           schedule = input :schedule, Schedule

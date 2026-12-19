@@ -30,7 +30,8 @@ module Igniter
         @references[type] = name.freeze
         @definitions[name] = nil
         @definitions[name] = if type.is_a?(Class) && type < Igniter::Source
-                               { name: type.name, kind: :source }.freeze
+                               facts = type.facts.transform_values { |fact| reference(fact) }.freeze
+                               { name: type.name, kind: :source, facts: facts }.freeze
                              else
                                Types.describe(type) { |child| reference(child) }
                              end

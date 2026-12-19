@@ -11,7 +11,7 @@ module Igniter
           end
         end
 
-        attr_reader :inputs, :output, :segments
+        attr_reader :inputs, :output, :segments, :readers
 
         def self.compile(output, operations)
           return unless supported?(operations)
@@ -37,6 +37,7 @@ module Igniter
 
         def initialize(output, operations)
           @inputs = operations.select { |op| op.kind == :input }.freeze
+          @readers = SourcePorts.readers(operations)
           @output = output
           demand = Demand.new(operations)
           @segments = operations.filter_map do |finish|
@@ -54,7 +55,9 @@ module Igniter
         private_class_method :new
 
         def to_h
-          { output: output.name, segments: segments.map(&:to_h).freeze }.freeze
+          plan = { output: output.name, segments: segments.map(&:to_h).freeze }
+          plan[:readers] = readers unless readers.empty?
+          plan.freeze
         end
 
         class Demand

@@ -2,6 +2,7 @@
 
 require_relative "execution/baseline_normalizers"
 require_relative "execution/source_ports"
+require_relative "execution/source_reads"
 require_relative "execution/callable_signature"
 require_relative "execution/validation_finding"
 require_relative "execution/typed_ports"

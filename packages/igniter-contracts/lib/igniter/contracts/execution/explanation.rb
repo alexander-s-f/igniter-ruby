@@ -21,13 +21,14 @@ module Igniter
           ->(detail) { @detail = detail }
         end
 
-        def record(operation, value)
+        def record(operation, value, reads: nil)
           return if operation.output?
 
           rule = @semantics.dig(:rules, operation.name)
           return if operation.kind == :input && !rule
 
           step = { node: operation.name, kind: operation.kind, status: :done }
+          step[:reads] = reads if reads
           step[:rule] = rule if rule
           step[:child] = @detail if operation.kind == :compose && @detail
           step[:rejections] = @detail if operation.kind == :compute && @detail
@@ -36,16 +37,32 @@ module Igniter
           @steps << step.freeze
         end
 
+        # The first payload failure seals the partial explanation before the
+        # finish unwinds. Remember where its guard actually read the source.
+        def materializing(operation, reads)
+          @guard = [@steps.length, operation, reads]
+        end
+
         # Unwind a failed local composition from the leaf up. Only a completed
         # graph can resolve an outcome or claim it skipped nodes by choice.
-        def interrupted(operation, child:, ports:)
+        def interrupted(operation, child:, ports:, reads: nil)
+          if @guard && operation.kind != :finish
+            index, guard, guard_reads = @guard
+            @steps.insert(index, failed_step(guard, nil, guard_reads))
+          end
+          @steps << failed_step(operation, child, reads)
+          snapshot({}, nil, ports)
+        end
+
+        def failed_step(operation, child, reads)
           failed = { node: operation.name, kind: operation.kind, status: :failed }
+          failed[:reads] = reads if reads
           rule = @semantics.dig(:rules, operation.name) unless operation.output?
           failed[:rule] = rule if rule
           failed[:child] = child if child
-          @steps << failed.freeze
-          snapshot({}, nil, ports)
+          failed.freeze
         end
+        private :failed_step
 
         def finish(outputs, finished_by, ports: nil)
           outcomes = @semantics.fetch(:outcomes, {}).to_h do |name, entries|

@@ -65,15 +65,20 @@ module Igniter
 
         private
 
-        # A linear fallback would force every imported fact before the first
-        # guard. Keep a binding opaque except for its facts and typed children.
+        # Neither facts nor reader consumers may fall back to linear execution.
+        # Passing a port to a guard never authorizes it in that finish's payload.
         def validate_sources(operations, routed)
           sources = operations.select(&:source?).map(&:name)
-          fact = operations.find { |node| node.kind == :fact }
-          issue(:unplanned_fact, fact, "requires a plannable typed finish graph") if fact && !(routed && ExecutionPlan.supported?(operations))
+          readers = SourcePorts.readers(operations)
+          consumer = operations.find { |node| node.kind == :fact || readers.key?(node.name) }
+          if consumer && !(routed && ExecutionPlan.supported?(operations))
+            issue(:unplanned_fact, consumer, "requires a plannable typed finish graph")
+          end
           operations.each do |node|
             next if %i[fact compose].include?(node.kind)
-            next if (node.attributes.fetch(:depends_on, []) & sources).empty?
+            direct = node.attributes.fetch(:depends_on, []) & sources
+            next if direct.empty?
+            next if (direct - readers.fetch(node.name, [])).empty?
 
             issue(:opaque_source, node, "depend on an imported fact, not the source binding")
           end

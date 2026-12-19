@@ -10,6 +10,27 @@ module Igniter
           new.normalize(operations)
         end
 
+        # A callable depends on the source port. Which facts it reads is
+        # decided by Ruby, not by the compiler. Payload edges stay static.
+        def self.readers(operations)
+          ports = operations.filter_map { |op| op.name if op.source? && op.attributes[:reader] }
+          return {}.freeze if ports.empty?
+
+          operations.each_with_object({}) do |op, readers|
+            keys = case op.kind
+                   when :compute then op.attributes[:depends_on]
+                   when :finish
+                     # An opaque source cannot also supply a result field.
+                     guard = op.attributes.dig(:route, :guard)
+                     guard - op.attributes.fetch(:inputs, {}).values if guard
+                   end
+            next unless keys
+
+            names = keys & ports
+            readers[op.name] = names.freeze unless names.empty?
+          end.freeze
+        end
+
         def initialize
           @schemas = {}
           @facts = {}
@@ -21,7 +42,7 @@ module Igniter
             type = node.attributes[:port_type]
             if node.kind == :input && !node.source? && type.is_a?(Class) && type < Igniter::Source
               @schemas[node.name] = type.facts
-              node = node.with_attributes(node.attributes.merge(source: true))
+              node = node.with_attributes(node.attributes.merge(source: true, reader: true))
             elsif !@schemas.empty? && node.attribute?(:projections) && node.binds_inputs?
               node = bind(node)
             end
