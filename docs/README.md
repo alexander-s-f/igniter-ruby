@@ -46,8 +46,9 @@ bundle exec rake spec
 
 The [Rakefile](../Rakefile) defines the active suite: [umbrella specs](../spec/current/)
 and selected package suites, including Ledger Client but not Ledger or
-Durable Model. The two example specs are conditional on a root runner
-and catalog. Package tests are the runnable reference in this checkout.
+Durable Model. Run `bundle exec rake examples` for the standalone
+[business cases](../examples/README.md). The default suite checks the
+catalog, CLI, unbundled scripts and contract behavior.
 [Other focused specs](../spec/igniter/) and the [legacy archive](../spec/archive/legacy/)
 are outside that default.
 

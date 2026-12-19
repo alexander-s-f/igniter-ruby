@@ -3,54 +3,30 @@
 require "spec_helper"
 require "open3"
 require "timeout"
+require_relative "../../examples/catalog"
 
-examples_catalog = File.expand_path("../../examples/catalog", __dir__)
-
-if File.exist?("#{examples_catalog}.rb")
-  require examples_catalog
-
-  RSpec.describe "active example scripts" do
-    def run_example(example)
-      stdout = +""
-      stderr = +""
-      status = nil
-
-      Timeout.timeout(example.timeout) do
-        if defined?(Bundler)
-          Bundler.with_unbundled_env do
-            stdout, stderr, status = Open3.capture3(
-              RbConfig.ruby,
-              example.full_path,
-              *example.command_args
-            )
-          end
-        else
-          stdout, stderr, status = Open3.capture3(
-            RbConfig.ruby,
-            example.full_path,
-            *example.command_args
-          )
-        end
-      end
-
-      [stdout, stderr, status]
-    end
-
-    IgniterExamples.smoke.each do |example|
-      it "runs #{example.id}" do
-        stdout, stderr, status = run_example(example)
-
-        expect(status.success?).to eq(true), stderr
-        Array(example.expected_fragments).each do |fragment|
-          expect(stdout).to include(fragment)
-        end
-      end
+RSpec.describe "active example scripts" do
+  def run_example(example)
+    Timeout.timeout(example.timeout) do
+      Open3.capture3(RbConfig.ruby, example.full_path, *example.command_args)
     end
   end
-else
-  RSpec.describe "active example scripts" do
-    it "is deferred until curated examples transfer" do
-      skip "examples/catalog.rb is not part of the split-era baseline"
+
+  it "registers every contract example exactly once" do
+    paths = Dir[File.expand_path("../../examples/contracts/*.rb", __dir__)]
+    expect(IgniterExamples.smoke.map(&:full_path)).to match_array(paths)
+  end
+
+  IgniterExamples.smoke.each do |example|
+    it "runs #{example.id} without the development bundle" do
+      stdout, stderr, status = if defined?(Bundler)
+                                 Bundler.with_unbundled_env { run_example(example) }
+                               else
+                                 run_example(example)
+                               end
+
+      expect(status.success?).to eq(true), stderr
+      expect(stdout.lines(chomp: true)).to include(*example.expected_fragments)
     end
   end
 end

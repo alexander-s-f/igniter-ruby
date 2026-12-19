@@ -64,6 +64,13 @@ the cache and closes at the end of the block.
 - **To diagnose a failure:** choose `Availability.execution_report(search:)`
   **instead of** `execute`. It runs the graph, including any effects.
 
+## Business examples
+
+From this checkout, run `ruby examples/run.rb list` or
+`ruby examples/run.rb smoke`. The [four examples](examples/README.md)
+cover exact prices, ZIP overlap, technician capacity and a retry with
+an in-memory queue. They need neither a Spark checkout nor a running service.
+
 ## Where next?
 
 - [Contracts](packages/igniter-contracts/README.md) — write a contract, compose

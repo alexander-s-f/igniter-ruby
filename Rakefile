@@ -17,6 +17,7 @@ RuboCop::RakeTask.new do |task|
     lib/igniter/errors.rb
     lib/igniter/monorepo_packages.rb
     lib/igniter/version.rb
+    examples/**/*.rb
     spec/current/**/*_spec.rb
     packages/igniter-contracts/**/*.rb
     packages/igniter-embed/**/*.rb
