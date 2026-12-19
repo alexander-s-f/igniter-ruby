@@ -4,9 +4,10 @@ module Igniter
   module Contracts
     module Execution
       class ExecutionResult
-        attr_reader :state, :outputs, :profile_fingerprint, :compiled_graph, :finished_by
+        attr_reader :state, :outputs, :profile_fingerprint, :compiled_graph, :finished_by, :request_profile
 
-        def initialize(state:, outputs:, profile_fingerprint:, compiled_graph:, finished_by: nil, explanation: nil)
+        def initialize(state:, outputs:, profile_fingerprint:, compiled_graph:, finished_by: nil, explanation: nil, request_profile: nil)
+          @request_profile = request_profile
           @explanation = explanation
           @finished_by = finished_by
           @state = state

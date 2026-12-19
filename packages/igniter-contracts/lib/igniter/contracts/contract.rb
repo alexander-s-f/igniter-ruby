@@ -70,6 +70,17 @@ module Igniter
         compile(profile: profile).describe.merge(contract: name).freeze
       end
 
+      def build(inputs = nil, profile: self.profile, **keyword_inputs)
+        request = Request.new(self, profile, (inputs || {}).merge(keyword_inputs))
+        Types::Admission.new(name, request)
+      rescue Types::AdmissionError => e
+        Types::Admission.new(name, e.violation)
+      end
+
+      def build!(inputs = nil, profile: self.profile, **keyword_inputs)
+        build(inputs, profile: profile, **keyword_inputs).value!
+      end
+
       def call(inputs = nil, profile: self.profile, observer: nil, **keyword_inputs)
         new(inputs, profile: profile, observer: observer, **keyword_inputs)
       end

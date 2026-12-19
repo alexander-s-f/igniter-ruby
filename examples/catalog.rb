@@ -16,8 +16,8 @@ module IgniterExamples
       Example.new("contracts/technician_day", "Did a full day reopen?",
                   ["open: initial", "saturated: saturated", "open: reopened"]),
       Example.new("contracts/sms_fallback", "Does a repeated failure create a second job?",
-                  ["Sent Telegram: wrong_attempt, queued=0", "Lost reply: effect failed, queued=1",
-                   "Explicit retry: requested, queued=1"])
+                  ["Accepted Telegram: wrong_attempt, queued=0", "Decision: request_sms, queued=0",
+                   "Lost reply: indeterminate, queued=1", "Explicit retry: existing, queued=1"])
     ]
   end
 end

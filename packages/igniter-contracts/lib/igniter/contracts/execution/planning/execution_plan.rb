@@ -21,15 +21,21 @@ module Igniter
 
         # A composed graph is one producer. Never hide effects or unfamiliar
         # operations behind a typed child, even if its result looks unused.
-        def self.supported?(operations, seen = {}.compare_by_identity)
+        def self.supported?(operations)
+          value_graph?(operations, routed_only: true)
+        end
+
+        # Prepared requests can also run a linear graph with ordinary early
+        # exits. Only a routed finish can participate in segment planning.
+        def self.value_graph?(operations, seen = {}.compare_by_identity, routed_only: false)
           return true if seen.key?(operations)
 
           seen[operations] = true
           operations.all? do |op|
             case op.kind
             when :input, :fact, :compute, :const, :output then true
-            when :finish then op.attribute?(:route)
-            when :compose then !op.attributes[:invoker] && supported?(op.attribute(:compiled_graph).operations, seen)
+            when :finish then !routed_only || op.attribute?(:route)
+            when :compose then !op.attributes[:invoker] && value_graph?(op.attribute(:compiled_graph).operations, seen, routed_only: routed_only)
             else false
             end
           end

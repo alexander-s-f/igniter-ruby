@@ -35,6 +35,7 @@ or `Igniter::Contracts.with(*packs)` for a block environment.
 | Define a valid value | [Scalars, records, variants, lists and maps](docs/values.md) |
 | Bind a Ruby method or another contract | [Typed ports and projections](docs/ports.md) |
 | Reuse a snapshot without eager I/O | [Sources, fields and lazy facts](docs/sources.md) |
+| Separate a decision from its effect | [Build, bind, call, execute and perform](docs/invocations.md) |
 | Return a business outcome | [Ordered finishes and narrowing](docs/outcomes.md) |
 | Understand which work runs | [Execution segments](docs/reactive-finish.md) |
 | Explain a result or inspect a failure | [Semantics, observers and reports](docs/observability.md) |

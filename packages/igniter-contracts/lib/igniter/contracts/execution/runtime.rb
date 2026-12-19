@@ -51,6 +51,7 @@ module Igniter
             finished_by: @finished_by,
             explanation: @trace.finish(@outputs, @finished_by, ports: @ports&.snapshot),
             profile_fingerprint: @profile.fingerprint,
+            request_profile: @ports&.inputs.instance_of?(Contract::Request) ? @profile : nil,
             compiled_graph: @graph
           )
         end

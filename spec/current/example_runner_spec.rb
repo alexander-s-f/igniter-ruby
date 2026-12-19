@@ -30,7 +30,7 @@ RSpec.describe "examples runner" do
 
     expect(status.success?).to eq(true), stderr
     expect(stdout).to include("Summary: #{IgniterExamples.smoke.size} passed, 0 failed, 0 skipped")
-    expect(stdout).to include("Lost reply: effect failed, queued=1", "Explicit retry: requested, queued=1")
+    expect(stdout).to include("Lost reply: indeterminate, queued=1", "Explicit retry: existing, queued=1")
   end
 
   it "rejects paths outside the catalog" do

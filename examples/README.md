@@ -19,7 +19,7 @@ defines its contract without executing the demo.
 | Free, unspecified or invalid? | [BasicPricing](contracts/basic_pricing.rb) · ordered finishes | With explicit cents `"0"`, the decimal field is ignored. With `"01"`, the cents field is invalid even if the decimal field is valid. |
 | Where is there no backup provider? | [ZipCoverage](contracts/zip_coverage.rb) · lists, map, nested records | Duplicate a company/ZIP pair: totals must not change. A measured company with no rows stays in the report. |
 | Has the technician's day reopened? | [TechnicianDay](contracts/technician_day.rb) · typed child and parent | A free slot after saturation means `reopened`; after a closed day it means `state_changed`. |
-| Should a failed Telegram attempt trigger an SMS fallback? | [SmsFallback](contracts/sms_fallback.rb) · explicit effect | Repeating a failure requests the same job. Change the sequence to request a different job. |
+| Should a failed Telegram attempt trigger an SMS fallback? | [SmsFallback](contracts/sms_fallback.rb) · decision and typed command | Build the command without queuing. Repeat the same command after losing its receipt. |
 
 ## Follow a refusal
 
@@ -47,13 +47,11 @@ only for a valid price.
 - Capacity assumes ordered observations of the same technician and day.
   `nil` slots signal incomplete evidence, `[]` a known empty day. The host
   validates identity and time before comparing observations.
-- A graph containing an effect runs in declaration order. The refusal
-  finishes must precede the effect. Pass `SmsFallback.profile_for(queue)`
-  to supply the adapter. The queue deduplicates by notice, transport,
-  target and sequence; the graph does not promise exactly-once execution.
-  The [lost-reply spec](../spec/current/contract_examples_spec.rb) shows a
-  failed effect with a retained job. Inspect the existing report;
-  `execution_report` itself is a new run.
+- `SmsFallback` returns a refusal or a command. Only
+  [`runtime.perform(command)`](../packages/igniter-contracts/docs/invocations.md)
+  calls the adapter. The [lost-reply spec](../spec/current/contract_examples_spec.rb)
+  shows why a missing receipt does not mean the job is absent. The queue
+  deduplicates by notice, transport, target and sequence, not the graph.
 
 The [catalog](catalog.rb) is the runner's allowlist. For a new example,
 add a standalone script under `contracts/`, its expected console lines

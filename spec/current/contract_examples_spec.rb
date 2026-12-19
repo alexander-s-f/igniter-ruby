@@ -55,34 +55,75 @@ RSpec.describe IgniterExamples::TechnicianDay do
 end
 
 RSpec.describe IgniterExamples::SmsFallback do
-  let(:queue) { described_class::MemoryQueue.new }
-  let(:profile) { described_class.profile_for(queue) }
+  let(:queue) { IgniterExamples::MemoryQueue.new }
+  let(:effect) { IgniterExamples::PlanSmsFallback }
+  let(:runtime) { Igniter::Contracts.with }
   let(:notice) { { notification_id: 7, employee_id: 4, recipient_type: :technician, contacts: [:phone] } }
-  let(:attempt) { { notification_id: 7, sequence: 1, transport: :telegram, target_slot: :employee, status: :failed } }
+  let(:attempt) { { id: 21, notification_id: 7, sequence: 1, transport: :telegram, target_slot: :employee, status: :failed } }
+  let(:request) { described_class.build!(notice:, attempt:) }
+  let(:command) { runtime.execute(request).output(:decision).command }
 
-  it "refuses an external copy before it reaches the effect" do
-    report = described_class.execution_report(notice: notice.merge(recipient_type: :external), attempt:, profile:)
-    expect(report.explain[:finished_by]).to eq(:unreachable)
-    expect(report.plan.find { |row| row[:node] == :fallback }[:status]).to eq(:skipped)
+  it "does not materialize a command for any refusal" do
+    [
+      [:unreachable, notice.merge(recipient_type: :external), attempt],
+      [:wrong_notice, notice, attempt.merge(notification_id: 8)],
+      [:wrong_attempt, notice, attempt.merge(status: :indeterminate)]
+    ].each do |route, recipient, source|
+      run = described_class.execute(notice: recipient, attempt: source)
+      expect(run.output(:decision).to_h).to eq(tag: :refused)
+      expect(run.finished_by).to eq(route)
+      expect(run.explain[:skipped]).to include(:command)
+    end
+  end
+
+  it "builds the same typed command as the effect without performing it, even when bound" do
+    runtime.bind(effect, queue)
+    expected = effect.build!(notification_id: 7, source_attempt_id: 21, sequence: 1)
+    expect(command).to eq(expected)
+    expect(command.effect).to equal(effect)
+    expect(described_class.call(notice:, attempt:).result.decision.command).to eq(command)
+    expect(described_class.execution_report(notice:, attempt:).explain[:finished_by]).to eq(:request_sms)
+    expect(queue.jobs).to be_empty
+
+    performed = runtime.perform(command)
+    expect(performed.status).to eq(:completed)
+    expect(performed.receipt).to be_a(IgniterExamples::SmsReceipt)
+    expect(performed.receipt.tag).to eq(:created)
+    expect(queue.jobs.keys).to eq([[7, :twilio, :notification_recipient, 1]])
+  end
+
+  it "distinguishes a refusal by the adapter from both an ineligible attempt and a lost response" do
+    current_attempt_id = 22
+    runtime.bind(effect, lambda do |command:|
+      next { tag: :rejected } unless command.source_attempt_id == current_attempt_id
+
+      queue.call(command:)
+    end)
+    performed = runtime.perform(command)
+    expect(performed.status).to eq(:completed)
+    expect(performed.receipt.tag).to eq(:rejected)
     expect(queue.jobs).to be_empty
   end
 
   it "records a lost response without assuming rollback or repeating the effect on inspection" do
     calls = 0
-    lost_reply = described_class.profile_for(lambda do |invocation:|
+    runtime.bind(effect, lambda do |command:|
       calls += 1
-      queue.call(invocation:)
+      queue.call(command:)
       raise IOError, "reply lost"
     end)
 
-    report = described_class.execution_report(notice:, attempt:, profile: lost_reply)
-    expect(report.failure).to include(path: [:fallback], kind: :effect, error_class: "IOError")
-    expect(report.plan.last[:status]).to eq(:not_run)
+    lost = runtime.perform(command)
+    expect(lost.receipt).to be_nil
+    expect(lost.status).to eq(:indeterminate)
+    expect(lost.report[:failure]).to include(error_class: "IOError")
+    expect(lost.report.inspect).not_to include("reply lost")
     expect(calls).to eq(1)
-    expect(queue.jobs.keys).to eq([[7, :twilio, :notification_recipient, 1]])
+    expect(queue.jobs.size).to eq(1)
 
-    retry_run = described_class.execute(notice:, attempt:, profile:)
-    expect(retry_run.output(:result).tag).to eq(:requested)
+    retry_runtime = Igniter::Contracts.with
+    retry_runtime.bind(effect, queue)
+    expect(retry_runtime.perform(command).receipt.tag).to eq(:existing)
     expect(queue.jobs.size).to eq(1)
   end
 end

@@ -75,6 +75,8 @@ an in-memory queue. They need neither a Spark checkout nor a running service.
 
 - [Contracts](packages/igniter-contracts/README.md) — write a contract, compose
   graphs and inspect results.
+- [Invocation](packages/igniter-contracts/docs/invocations.md) — prepare a
+  typed request, decide without dispatch and perform a command explicitly.
 - [Embed](packages/igniter-embed/README.md) — compare a candidate with an
   existing application while keeping the original response authoritative.
 - [Package map](packages/README.md) — choose a package and check what the

@@ -39,11 +39,14 @@ module Igniter
           end
         end
 
+        attr_reader :inputs
+
         def initialize(graph, inputs)
-          bound = inputs.is_a?(BoundInputs) && inputs.graph.equal?(graph)
-          @path = bound ? inputs.path : []
+          child = inputs.instance_of?(BoundInputs) && inputs.graph.equal?(graph)
+          prepared = inputs.instance_of?(Contract::Request) && inputs.graph.equal?(graph)
+          @path = child ? inputs.path : []
           @receipts = { inputs: {}, nodes: {}, outputs: {} }
-          @inputs = prepare_inputs(graph, inputs, bound)
+          @inputs = prepare_inputs(graph, inputs, child || prepared)
         end
 
         def inputs_for(node, state)
@@ -102,7 +105,7 @@ module Igniter
           graph.operations.each do |port|
             next unless port.kind == :input
 
-            if bound
+            if bound && !port.source?
               @receipts[:inputs][port.name] = :reused
               next
             end

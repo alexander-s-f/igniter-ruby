@@ -59,7 +59,7 @@ module Igniter
         hook_spec.validate_result!(executor_name, result)
       end
 
-      def diagnose(result, profile: default_profile)
+      def diagnose(result, profile: result.request_profile || default_profile)
         Execution::Diagnostics.build_report(result: result, profile: profile)
       end
 
