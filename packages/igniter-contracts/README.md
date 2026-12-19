@@ -282,11 +282,13 @@ bypass admission.
 ### Unified source ports
 
 Enable `Igniter::Contracts::SourcePack` alongside `FlowControlPack` in a
-typed graph with planned finishes. Declare a source like any other input.
-Its provider implements a zero-argument method per fact.
+typed graph with planned finishes. A source can combine ordinary `field`
+values with lazy `fact` reads. Its provider implements a zero-argument
+method per fact; fields are never fetched from that provider.
 
 ```ruby
 class Inventory < Igniter::Source
+  field :requested, Integer
   fact :remaining, Integer
 end
 
@@ -297,19 +299,23 @@ end
 
 # Inside Availability.define:
 stock = input :stock, Inventory
-input :requested, Integer
 output :result, AvailabilityResult do
-  finish(:idle) { |requested:| requested.zero? }
+  finish(:idle) { |stock:| stock.requested.zero? }
   finish :checked, inputs: { count: stock.remaining }
 end
 
 # At the call site, after building a stable snapshot:
-Inventory.bind(snapshot) do |stock|
-  Availability.execute(stock:, requested: 0) # skipped
-  Availability.execute(stock:, requested: 2) # read
-  Summary.execute(stock:)                    # reused if requested
+Inventory.bind(snapshot, requested: 2) do |stock|
+  Availability.execute(stock:) # reads remaining
+  Summary.execute(stock:)      # reuses it if requested
 end
 ```
+
+**At bind time**, fields are captured once with the same admission rules as
+record fields. A missing, extra or invalid field rejects the whole input
+before any node runs, even on an idle path. A violation is reported relative
+to the consuming port, e.g. `[:stock, :requested]`. Statically projecting
+`stock.requested` passes an admitted value; it creates no fact node.
 
 **At definition time** `stock.remaining` declares a dependency, not a read. Use it in `compute`
 inputs, a child binding or a `finish` payload. The compiler checks the
@@ -324,8 +330,8 @@ the binding without demanding any facts. The older
 for the duration of that call. Normal Ruby controls demand:
 
 ```ruby
-finish :idle do |requested:, stock:|
-  requested.zero? || stock.remaining.zero?
+finish :idle do |stock:|
+  stock.requested.zero? || stock.remaining.zero?
 end
 finish :checked, inputs: { count: stock.remaining }
 ```
@@ -336,11 +342,12 @@ For names colliding with Ruby methods use `stock[:remaining]` syntax.
 Readers expire before the payload runs, even on exceptions. Pass the source
 port to a child, or a field to a result, never the reader itself.
 
-`describe` lists schema facts and `execution_plan[:readers]` by node. It
+`describe` lists fields, facts and `execution_plan[:readers]` by node. It
 does not infer calls from block bodies. Explain and execution reports
 show actual `reads` on the calling node, e.g.
 `[{ path: [:stock, :remaining], origin: :read }]`. An empty list means
-the callable ran without reading. A skipped node records no reads.
+the callable ran without reading a fact. Accessing ordinary fields does
+not add a read. A skipped node records no reads.
 
 The adapter owns snapshot consistency. A binding is for sequential, inline
 use. It shares admitted values (including nil and zero) or failures between
@@ -348,7 +355,8 @@ consumers until closed; a new bind starts empty. Block exit closes it.
 Ordinary inputs and binding identity are checked before stepping. Reader
 calls and planned facts use the same admission and cache. No eager fallback
 for unplannable graphs. No provider values in reports.
-See [reader specs](spec/igniter/contracts/source_reader_spec.rb),
+See [source snapshots](spec/igniter/contracts/source_snapshot_spec.rb),
+[reader specs](spec/igniter/contracts/source_reader_spec.rb),
 [source ports](spec/igniter/contracts/unified_source_ports_spec.rb)
 and [binding lifecycle](spec/igniter/contracts/typed_source_spec.rb).
 

@@ -96,7 +96,7 @@ module Igniter
         descriptor = @variants[tag]
         return reject_at(path + [:tag], :unknown_tag) unless descriptor
 
-        values = admit_fields(descriptor.fields, candidate.except(:tag), path + [tag])
+        values = Types.admit_fields(self, descriptor.fields, candidate.except(:tag), path + [tag])
         return values if values.is_a?(Types::Violation)
 
         new({ tag: tag }.merge(values))

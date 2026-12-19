@@ -68,6 +68,23 @@ module Igniter
       raise DefinitionError, "expected a scalar, collection, dictionary, record, variant or applied type"
     end
 
+    def self.admit_fields(owner, fields, candidate, path)
+      missing = fields.keys.find { |key| !candidate.key?(key) }
+      if missing
+        return Violation.new(type: owner.name, path: (path + [missing]).freeze, code: :missing_field).freeze
+      end
+      if fields.size != candidate.size
+        return Violation.new(type: owner.name, path: path.freeze, code: :unexpected_field).freeze
+      end
+
+      fields.to_h do |key, type|
+        value = admit(type, candidate.fetch(key), path + [key])
+        return value if value.is_a?(Violation)
+
+        [key, value]
+      end
+    end
+
     def self.admit(type, candidate, path)
       return type.admit(candidate, path) unless NATIVE.include?(type)
       return Violation.new(type: type.name, path: path.freeze, code: :wrong_type).freeze unless candidate.instance_of?(type)

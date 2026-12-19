@@ -18,17 +18,23 @@ module Igniter
 
           operations.each_with_object({}) do |op, readers|
             keys = case op.kind
-                   when :compute then op.attributes[:depends_on]
-                   when :finish
-                     # An opaque source cannot also supply a result field.
-                     guard = op.attributes.dig(:route, :guard)
-                     guard - op.attributes.fetch(:inputs, {}).values if guard
+                   when :compute then direct_dependencies(op)
+                   when :finish then op.attributes.dig(:route, :guard)
                    end
             next unless keys
 
             names = keys & ports
             readers[op.name] = names.freeze unless names.empty?
           end.freeze
+        end
+
+        # A projected field is data, not a request for the whole source.
+        # Keep explicit aliases distinct even when they share the same root.
+        def self.direct_dependencies(op)
+          return op.attributes.fetch(:depends_on, []) unless op.binds_inputs?
+
+          paths = op.attributes.fetch(:projections, {})
+          op.attribute(:inputs).except(*paths.keys).values
         end
 
         def initialize

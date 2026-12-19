@@ -16,14 +16,23 @@ module Igniter
 
         def fetch(name)
           value = @state.fetch(name)
-          @ports.include?(name) ? Reader.new(self, name, value.schema.facts) : value
+          @ports.include?(name) ? Reader.new(self, name, value.schema) : value
+        end
+
+        # One compute may bind both search and search.zip. The projection
+        # starts at the admitted port, never at the temporary Ruby reader.
+        def projection_root(name)
+          @state.fetch(name)
         end
 
         def read(name, key)
           raise Error, "expired source reader :#{name}" unless @state
 
+          binding = @state.fetch(name)
+          return binding.field(key) if binding.schema.fields.key?(key)
+
           begin
-            origin, value = @state.fetch(name).read(key)
+            origin, value = binding.read(key)
             value
           ensure
             @entries << { path: [name, key].freeze, origin: origin || :failed }.freeze
@@ -36,15 +45,15 @@ module Igniter
         end
 
         class Reader
-          def initialize(scope, name, facts)
+          def initialize(scope, name, schema)
             @scope = scope
             @name = name
-            @facts = facts
+            @schema = schema
             freeze
           end
 
           def [](key)
-            raise KeyError, "unknown fact on :#{@name}" unless @facts.key?(key)
+            raise KeyError, "unknown source member on :#{@name}" unless declared?(key)
 
             @scope.read(@name, key)
           end
@@ -53,14 +62,18 @@ module Igniter
 
           private
 
-          def method_missing(name, *args, &block)
-            return super unless args.empty? && !block && @facts.key?(name)
+          def declared?(key)
+            @schema.fields.key?(key) || @schema.facts.key?(key)
+          end
 
-            self[name]
+          def method_missing(name, *args, &block)
+            return super unless args.empty? && !block && declared?(name)
+
+            @scope.read(@name, name)
           end
 
           def respond_to_missing?(name, include_private = false)
-            @facts.key?(name) || super
+            declared?(name) || super
           end
         end
         private_constant :Reader

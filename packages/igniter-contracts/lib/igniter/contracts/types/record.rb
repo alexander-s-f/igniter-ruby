@@ -33,19 +33,6 @@ module Igniter
 
           Types.validate!(type)
         end
-
-        def admit_fields(fields, candidate, path)
-          missing = fields.keys.find { |key| !candidate.key?(key) }
-          return reject_at(path + [missing], :missing_field) if missing
-          return reject_at(path, :unexpected_field) unless fields.size == candidate.size
-
-          fields.to_h do |key, type|
-            value = Types.admit(type, candidate.fetch(key), path + [key])
-            return value if value.is_a?(Violation)
-
-            [key, value]
-          end
-        end
       end
 
       def initialize(attributes)
@@ -130,7 +117,7 @@ module Igniter
       end
 
       def construct(candidate, path)
-        values = admit_fields(@fields, candidate, path)
+        values = Types.admit_fields(self, @fields, candidate, path)
         return values if values.is_a?(Types::Violation)
 
         @rules.each do |key, (predicate, dependencies)|

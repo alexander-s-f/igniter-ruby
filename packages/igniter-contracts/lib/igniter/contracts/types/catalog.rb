@@ -31,7 +31,11 @@ module Igniter
         @definitions[name] = nil
         @definitions[name] = if type.is_a?(Class) && type < Igniter::Source
                                facts = type.facts.transform_values { |fact| reference(fact) }.freeze
-                               { name: type.name, kind: :source, facts: facts }.freeze
+                               shape = { name: type.name, kind: :source, facts: facts }
+                               unless type.fields.empty?
+                                 shape[:fields] = type.fields.transform_values { |field| reference(field) }.freeze
+                               end
+                               shape.freeze
                              else
                                Types.describe(type) { |child| reference(child) }
                              end

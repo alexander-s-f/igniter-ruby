@@ -76,9 +76,16 @@ module Igniter
           end
           operations.each do |node|
             next if %i[fact compose].include?(node.kind)
-            direct = node.attributes.fetch(:depends_on, []) & sources
-            next if direct.empty?
-            next if (direct - readers.fetch(node.name, [])).empty?
+            direct = SourcePorts.direct_dependencies(node)
+            allowed = readers.fetch(node.name, [])
+            if node.kind == :finish && node.binds_inputs?
+              # Only the guard can take a reader; payload fields must be values.
+              guard = node.attributes.dig(:route, :guard) || []
+              direct = direct | (guard - allowed)
+            else
+              direct -= allowed
+            end
+            next unless direct.intersect?(sources)
 
             issue(:opaque_source, node, "depend on an imported fact, not the source binding")
           end
@@ -199,7 +206,11 @@ module Igniter
         def projected_type(node, path, type, target, expected)
           path.drop(1).each_with_index do |field, index|
             if index.zero? && type.is_a?(Class) && type < Igniter::Source
-              return issue(:invalid_port_projection, node, "#{path.join(".")}: unknown or unavailable source fact :#{field}",
+              if type.fields.key?(field)
+                type = type.fields.fetch(field)
+                next
+              end
+              return issue(:invalid_port_projection, node, "#{path.join(".")}: unknown or unavailable source field or fact :#{field}",
                            source: path, target: target, field: field, actual: type.name, expected: expected&.name)
             end
             fields = if type.is_a?(Class) && type < Igniter::Record

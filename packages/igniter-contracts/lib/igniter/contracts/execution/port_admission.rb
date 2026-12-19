@@ -22,9 +22,16 @@ module Igniter
         end
 
         def self.read(node, key, state)
-          value = state.fetch(node.attribute(:inputs).fetch(key))
+          source = node.attribute(:inputs).fetch(key)
           projection = node.attributes.dig(:projections, key)
-          projection ? Types::Value.project(value, projection) : value
+          return state.fetch(source) unless projection
+
+          value = SourceReads === state ? state.projection_root(source) : state.fetch(source)
+          if Igniter::Source::Binding === value
+            value = value.field(projection[1])
+            projection = projection.drop(1)
+          end
+          Types::Value.project(value, projection)
         end
 
         def initialize(graph, inputs)
@@ -117,6 +124,7 @@ module Igniter
               violation = Types::Violation.new(type: port.attribute(:port_type).name, path: path.freeze, code: :invalid_source)
               raise Types::AdmissionError, violation.freeze
             end
+            candidate.validate!(path)
             @receipts[group][port.name] = :bound
             return candidate
           end
